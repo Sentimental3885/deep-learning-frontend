@@ -1,0 +1,221 @@
+<script setup>
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { Bell, BookOpen, CalendarDays, GraduationCap, House, Newspaper, LogOut, PanelLeft, Search } from 'lucide-vue-next'
+import AssistantLauncher from './AssistantLauncher.vue'
+import { api, get, put, logout, session, setAccount } from './api'
+import { assignmentTarget, person, rows, timeLabel, useAction, useLoad } from './shared'
+const route = useRoute()
+const router = useRouter()
+const query = ref('')
+const unread = ref(0)
+const unreadOnly = ref(false)
+const page = ref(1)
+const active = ref('')
+const navigationOpen = ref(false)
+const navigationToggle = ref()
+const navigationPanel = ref()
+let navigationPinned = false
+let pointerInNavigation = false
+let navigationTimer
+const { saving, actionError, run } = useAction()
+const account = computed(() => session.account)
+let unreadVersion = 0
+const { data: notices, busy: loadingNotices, error: noticeError, load: loadNotices } = useLoad(
+  () => active.value === 'notices' && [unreadOnly.value, page.value],
+  async () => {
+    if (active.value !== 'notices') return null
+    return get('/notifications', { unreadOnly: unreadOnly.value, page: page.value })
+  },
+)
+const nav = [
+  { to: '/', label: '学习乐园', icon: House },
+  { to: '/courses', label: '我的课程', icon: BookOpen },
+  { to: '/learning/calendar', label: '个人学习中心', icon: CalendarDays },
+  { to: '/reader', label: '外刊学习助手', icon: Newspaper },
+]
+function current(to) {
+  if (to === '/') return route.path === '/'
+  if (to === '/courses') return route.path.startsWith('/courses') || route.path === '/timetable'
+  return route.path.startsWith(to.split('/').slice(0, 2).join('/'))
+}
+function closeNavigation() {
+  clearTimeout(navigationTimer)
+  navigationPinned = false
+  pointerInNavigation = false
+  navigationOpen.value = false
+}
+async function toggleNavigation(event) {
+  if (navigationOpen.value) {
+    closeNavigation()
+    return
+  }
+  clearTimeout(navigationTimer)
+  navigationPinned = true
+  navigationOpen.value = true
+  if (event.detail === 0) {
+    await nextTick()
+    const panel = navigationPanel.value
+    const link = panel?.querySelector('[aria-current="page"]') ?? panel?.querySelector('a')
+    link?.focus({ preventScroll: true })
+  }
+}
+function enterNavigation(event) {
+  if (event.pointerType !== 'mouse') return
+  pointerInNavigation = true
+  clearTimeout(navigationTimer)
+  navigationOpen.value = true
+}
+function leaveNavigation(event) {
+  if (event.pointerType !== 'mouse') return
+  pointerInNavigation = false
+  if (navigationPinned) return
+  navigationTimer = setTimeout(() => {
+    if (!navigationPanel.value?.contains(document.activeElement)) closeNavigation()
+  }, 160)
+}
+function leaveNavigationFocus(event) {
+  if (!navigationPinned && !pointerInNavigation && !navigationPanel.value?.contains(event.relatedTarget)) closeNavigation()
+}
+function dismissNavigationOnOutsidePress(event) {
+  if (!navigationOpen.value || navigationToggle.value?.contains(event.target) || navigationPanel.value?.contains(event.target)) return
+  closeNavigation()
+}
+function dismissNavigationOnEscape(event) {
+  if (event.key !== 'Escape' || !navigationOpen.value || active.value) return
+  event.preventDefault()
+  closeNavigation()
+  navigationToggle.value?.focus({ preventScroll: true })
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', dismissNavigationOnOutsidePress)
+  document.addEventListener('keydown', dismissNavigationOnEscape)
+})
+onUnmounted(() => {
+  clearTimeout(navigationTimer)
+  document.removeEventListener('pointerdown', dismissNavigationOnOutsidePress)
+  document.removeEventListener('keydown', dismissNavigationOnEscape)
+})
+const term = ref('')
+watch(() => account.value?.user?.userId, async id => {
+  term.value = ''
+  if (!id || account.value.user.mustChangePassword) return
+  const current = account.value
+  if (!current.demo) {
+    try {
+      const user = await api('/auth/me')
+      if (session.account?.user?.userId !== id) return
+      if (user.role !== 3) return setAccount(null)
+      setAccount({ ...session.account, user })
+      if (user.mustChangePassword) return
+    } catch {
+      if (!session.account || session.account.user.mustChangePassword) return
+    }
+  }
+  const result = rows(await get('/academic/terms').catch(() => []))
+  if (account.value?.user?.userId === id) term.value = (result.find(item => item.current) ?? result[0])?.name || ''
+}, { immediate: true })
+async function countUnread() {
+  const version = ++unreadVersion
+  const user = account.value?.user
+  if (!user || user.mustChangePassword) {
+    unread.value = 0
+    return
+  }
+  const result = await get('/notifications/unread-count').catch(() => null)
+  if (result && version === unreadVersion) unread.value = result.unreadCount ?? 0
+}
+watch(() => [route.fullPath, account.value?.user?.userId], () => {
+  closeNavigation()
+  active.value = ''
+  countUnread()
+}, { immediate: true })
+function openNotices() {
+  page.value = 1
+  actionError.value = ''
+  active.value = 'notices'
+}
+watch(unreadOnly, () => { page.value = 1 }, { flush: 'sync' })
+async function readNotice(notice) {
+  await run(async () => {
+    if (!notice.readAt) {
+      const wasRead = await put('/notifications/' + notice.id + '/read')
+      notice.readAt = wasRead?.readAt ?? new Date().toISOString()
+      await countUnread()
+    }
+    if (notice.type === 'QUESTION_REPLIED' && notice.target?.questionId) {
+      await router.push({ path: '/courses/' + notice.target.offeringId, query: { tab: 'qa', question: notice.target.questionId } })
+    } else if (notice.type === 'GRADE_PUBLISHED' && notice.target?.assignmentId) {
+      await router.push(assignmentTarget(notice.target, 'feedback'))
+    } else {
+      if (unreadOnly.value && rows(notices.value).length === 1 && page.value > 1) page.value--
+      else await loadNotices()
+    }
+  })
+}
+async function markAll() {
+  await run(async () => {
+    const result = await put('/notifications/read-all')
+    unreadVersion++
+    unread.value = result?.unreadCount ?? 0
+    if (page.value !== 1) page.value = 1
+    else await loadNotices()
+  })
+}
+function search() {
+  if (query.value.trim()) router.push({ path: '/search', query: { q: query.value.trim() } })
+}
+async function leave() {
+  try { await logout() } catch { /* local credentials were removed */ }
+  router.replace('/login')
+}
+</script>
+<template>
+  <RouterView v-if="route.meta.standalone"/>
+  <div v-else class="app-shell">
+    <header class="topbar">
+      <div class="brand-group">
+        <button ref="navigationToggle" class="icon-button nav-toggle" type="button" aria-label="导航菜单" aria-controls="app-navigation" :aria-expanded="navigationOpen" @click="toggleNavigation">
+          <PanelLeft :size="19" aria-hidden="true"/>
+        </button>
+        <RouterLink to="/" class="brand" aria-label="Deep Sleep Study"><span class="brand-mark"><GraduationCap :size="21" :stroke-width="1.7" aria-hidden="true"/></span><span class="brand-name">Deep Sleep Study</span></RouterLink>
+      </div>
+      <div class="top-actions">
+        <span v-if="account?.demo" class="demo-label">演示模式</span>
+        <form class="searchbox" role="search" @submit.prevent="search">
+          <button type="submit" aria-label="搜索"><Search :size="18"/></button>
+          <input v-model="query" aria-label="搜索课程或作业" placeholder="搜索课程或作业">
+        </form>
+        <button class="button notification" aria-label="通知" :aria-description="unread ? unread + ' 条未读' : undefined" @click="openNotices"><Bell :size="18"/>通知<span v-if="unread" class="unread-dot" aria-hidden="true">{{ unread > 99 ? '99+' : unread }}</span></button>
+        <button class="avatar" :aria-label="person(account?.user) + '的账号菜单'" @click="active = 'account'">{{ person(account?.user).slice(0, 1) }}</button>
+      </div>
+    </header>
+    <div class="edge-navigation" @pointerenter="enterNavigation" @pointerleave="leaveNavigation">
+      <div class="nav-edge" aria-hidden="true"></div>
+      <aside id="app-navigation" ref="navigationPanel" class="sidebar" :class="{ 'is-open': navigationOpen }" :inert="!navigationOpen" @focusout="leaveNavigationFocus">
+        <p class="term">{{ term || '学生空间' }}</p>
+        <nav aria-label="主导航">
+          <RouterLink v-for="item in nav" :key="item.to" :to="item.to" :class="{ selected: current(item.to) }" :aria-current="current(item.to) ? 'page' : undefined" @click="closeNavigation">
+            <component :is="item.icon" :size="19" aria-hidden="true"/> {{ item.label }}
+          </RouterLink>
+        </nav>
+      </aside>
+    </div>
+    <main :class="route.path === '/reader' ? 'reading-space' : 'main'"><RouterView :key="route.name ?? route.matched[0]?.path"/></main>
+    <AssistantLauncher v-if="route.path !== '/ai'" :quiet="Boolean(active) || navigationOpen"/>
+    <Modal v-if="active === 'notices'" title="消息通知" :locked="saving" @close="active = ''">
+      <div class="split"><label class="check"><input v-model="unreadOnly" type="checkbox" :disabled="saving">仅看未读</label><button class="button" :disabled="!unread || saving" @click="markAll">全部标为已读</button></div>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+      <LoadState :busy="loadingNotices" :error="noticeError" :empty="!rows(notices).length" :message="unreadOnly ? '没有未读通知' : '暂无通知'" @retry="loadNotices">
+        <button v-for="notice in rows(notices)" :key="notice.id" class="notice-row split" :disabled="saving" @click="readNotice(notice)">
+          <span :class="{ 'unread-text': !notice.readAt }">{{ notice.title }}</span><small>{{ timeLabel(notice.createdAt) }}</small>
+        </button>
+      </LoadState>
+      <Pager v-if="!loadingNotices && !saving" v-model:page="page" :result="notices"/>
+    </Modal>
+    <Modal v-if="active === 'account'" title="学生账号" @close="active = ''">
+      <p>{{ person(account?.user) }} · 学生</p>
+      <button class="button" @click="leave"><LogOut :size="16"/>退出登录</button>
+    </Modal>
+  </div>
+</template>

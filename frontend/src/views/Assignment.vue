@@ -1,0 +1,303 @@
+<script setup>
+import { computed, ref, watch } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
+import { ArrowLeft, CheckCircle2, FolderOpen, Plus, Upload, Users } from 'lucide-vue-next'
+import AttachmentList from '../AttachmentList.vue'
+import UploadZone from '../UploadZone.vue'
+import { get, patch, post, put, removeDraft, requestId, session } from '../api'
+import { assignmentPath, coursePath, idOf, person, rows, statusText, timeLabel, useAction, useLoad } from '../shared'
+const route = useRoute()
+const router = useRouter()
+const path = computed(() => assignmentPath(route.params.offeringId, route.params.assignmentId))
+const base = computed(() => '/academic/offerings/' + route.params.offeringId + '/assignments/' + route.params.assignmentId)
+const record = useLoad(base, async () => {
+  const assignment = await get(base.value)
+  const group = assignment.type === 'GROUP' ? await get(base.value + '/my-group') : null
+  return { assignment, group }
+})
+const assignment = computed(() => record.data.value?.assignment)
+const group = computed(() => record.data.value?.group)
+const isGroup = computed(() => assignment.value?.type === 'GROUP')
+const groupBase = computed(() => group.value ? base.value + '/groups/' + group.value.id : '')
+const panel = computed(() => ['tasks', 'shared', 'final', 'formal', 'feedback'].includes(route.params.panel)
+  ? route.params.panel : isGroup.value ? 'tasks' : 'final')
+const myId = computed(() => session.account?.user?.userId)
+const leader = computed(() => !!group.value && group.value.leaderUserId === myId.value)
+const maySubmit = computed(() => (!isGroup.value || leader.value) && assignment.value?.canSubmit !== false &&
+  (!assignment.value?.dueAt || Date.parse(assignment.value.dueAt) > Date.now()))
+const submissionPath = computed(() => isGroup.value ? groupBase.value + '/submission' : base.value + '/my-submission')
+const work = useLoad([record.data, panel], async () => {
+  if (!assignment.value || (isGroup.value && !group.value)) return null
+  const key = panel.value
+  if (key === 'feedback') {
+    const [submission, feedback] = await Promise.all([get(submissionPath.value), get(base.value + '/my-feedback')])
+    return { submission, feedback }
+  }
+  if (!isGroup.value) return { submission: await get(submissionPath.value) }
+  if (key === 'tasks') return { tasks: rows(await get(groupBase.value + '/tasks')) }
+  if (key === 'shared') return { tasks: rows(await get(groupBase.value + '/tasks')) }
+  return { submission: await get(submissionPath.value) }
+})
+const artifactPage = ref(1)
+const artifactChoices = useLoad([groupBase, artifactPage, panel, leader], () => {
+  if (!groupBase.value || !['shared','final','formal'].includes(panel.value) || (panel.value !== 'shared' && !leader.value)) return null
+  return get(groupBase.value + '/artifacts', { page: artifactPage.value, size: 20 })
+})
+const artifacts = computed(() => rows(artifactChoices.data.value))
+watch(panel, () => { artifactPage.value = 1 })
+const tasks = computed(() => work.data.value?.tasks ?? [])
+const owned = computed(() => tasks.value.filter(task => task.assigneeUserId === myId.value))
+const submission = computed(() => work.data.value?.submission)
+const finalFiles = ref([])
+const finalPending = ref(false)
+const sharedFiles = ref([])
+const sharedPending = ref(false)
+const description = ref('')
+const chosen = ref([])
+const success = ref('')
+const { saving, actionError, run } = useAction()
+const dialog = ref('')
+const taskTitle = ref('')
+const assignee = ref('')
+const leaderId = ref('')
+const sharedTask = ref('')
+let lastAttempt
+const lastPayload = ref(null)
+const viewLink = key => ({ path: path.value + '/' + key, query: route.query })
+
+async function clearFiles(files) {
+  const ids = [...new Set(files.value.map(file => file.id))]
+  files.value = []
+  await Promise.allSettled(ids.map(removeDraft))
+}
+async function closeDialog() {
+  const previous = dialog.value
+  dialog.value = ''
+  if (previous === 'share') await clearFiles(sharedFiles)
+}
+async function guardNavigation(to, from) {
+  if (to.path === from.path) return true
+  if (saving.value || finalPending.value || sharedPending.value) return false
+  if ((description.value.trim() || finalFiles.value.length || chosen.value.length || sharedFiles.value.length) &&
+      !window.confirm('离开后将清空尚未提交的内容。确定离开？')) return false
+  await Promise.all([clearFiles(finalFiles), clearFiles(sharedFiles)])
+  description.value = ''
+  chosen.value = []
+  success.value = ''
+  lastPayload.value = null
+  lastAttempt = null
+  dialog.value = ''
+  return true
+}
+onBeforeRouteLeave(guardNavigation)
+onBeforeRouteUpdate(guardNavigation)
+function write(action, message, refresh = record.load) {
+  success.value = ''
+  return run(async () => {
+    await action()
+    success.value = message
+    await refresh()
+  })
+}
+function selectArtifact(id, event) {
+  if (event.target.checked) chosen.value = [...chosen.value, id]
+  else chosen.value = chosen.value.filter(value => value !== id)
+}
+async function submitFinal() {
+  const result = await write(async () => {
+    const payload = { description: description.value.trim(), uploadIds: [...new Set(finalFiles.value.map(file => file.id))] }
+    if (isGroup.value) payload.artifactIds = [...chosen.value]
+    const attachmentCount = payload.uploadIds.length + (payload.artifactIds?.length ?? 0)
+    if ((!payload.description && !attachmentCount) || attachmentCount > 3) throw new Error('请填写提交说明或添加附件，最多 3 个附件。')
+    const serialized = JSON.stringify(payload)
+    if (lastPayload.value !== serialized) {
+      lastAttempt = requestId()
+      lastPayload.value = serialized
+    }
+    await post(submissionPath.value, { clientRequestId: lastAttempt, ...payload })
+    finalFiles.value = []
+    description.value = ''
+    chosen.value = []
+    lastPayload.value = null
+    lastAttempt = null
+  }, '作业已提交。', async () => {
+    await work.load()
+  })
+  if (result) {
+    dialog.value = ''
+    if (isGroup.value && panel.value === 'formal') await router.replace(viewLink('final'))
+  }
+}
+async function addTask() {
+  if (await write(() => post(groupBase.value + '/tasks', { title: taskTitle.value.trim(), assigneeUserId: Number(assignee.value) }), '已新增分工。')) {
+    taskTitle.value = ''
+    dialog.value = ''
+  }
+}
+async function changeAssignee(task, event) {
+  const id = Number(event.target.value)
+  event.target.value = task.assigneeUserId
+  await write(() => patch(groupBase.value + '/tasks/' + task.id + '/assignee', { assigneeUserId: id }), '分工已更新。')
+}
+async function changeStatus(task, event) {
+  const status = event.target.value
+  event.target.value = task.status
+  await write(() => patch(groupBase.value + '/tasks/' + task.id + '/status', { status }), '进度已更新。')
+}
+async function transfer() {
+  if (await write(() => put(groupBase.value + '/leader', { newLeaderUserId: Number(leaderId.value) }), '组长已移交。')) dialog.value = ''
+}
+async function share() {
+  if (await write(async () => {
+    const file = sharedFiles.value[0]
+    if (!file) throw new Error('请选择一个成果附件。')
+    await post(groupBase.value + '/artifacts', { taskId: Number(sharedTask.value), uploadId: file.id })
+    sharedFiles.value = []
+  }, '成果已上传，全组成员可查看。', artifactChoices.load)) dialog.value = ''
+}
+const taskName = artifact => tasks.value.find(task => task.id === artifact.taskId)?.title ?? artifact.taskTitle ?? '小组成果'
+</script>
+<template>
+  <RouterLink class="back" :to="{ path: coursePath(route.params.offeringId), query: { term: route.query.term ?? assignment?.termId, tab: 'assignments', type: isGroup ? 'GROUP' : 'INDIVIDUAL' } }"><ArrowLeft :size="17"/>课程作业</RouterLink>
+  <LoadState :busy="record.busy.value" :error="record.error.value" @retry="record.load">
+    <div class="compact-head split">
+      <div><h1>{{ assignment?.title }}</h1><p class="muted">{{ isGroup ? '小组作业' : '个人作业' }} · {{ timeLabel(assignment?.dueAt) }} 截止</p></div>
+      <RouterLink v-if="panel !== 'feedback' && assignment?.feedbackAvailable" class="button" :to="viewLink('feedback')">查看反馈</RouterLink>
+      <RouterLink v-if="panel === 'feedback'" class="button" :to="viewLink(isGroup ? 'final' : 'submission')">返回提交</RouterLink>
+    </div>
+    <p v-if="success" class="good" role="status">{{ success }}</p>
+    <p v-if="actionError && !dialog" class="error" role="alert">{{ actionError }}</p>
+    <p v-if="isGroup && !group" class="state card">老师还没有为你分配小组。</p>
+    <template v-else>
+      <div v-if="isGroup" class="group-head card split">
+        <div class="toolbar"><Users :size="22"/><div><h3>{{ group.name }}</h3><p class="muted">组长 {{ person(group.members?.find(member => idOf(member) === group.leaderUserId)) }} · {{ group.completedTasks }} / {{ group.totalTasks }} 项分工已完成 · {{ statusText(group.submissionStatus) }}</p></div></div>
+        <button v-if="leader && group.members?.length > 1" class="button" @click="dialog = 'leader'; actionError = ''">移交组长</button>
+      </div>
+      <nav v-if="isGroup" class="folders" aria-label="小组作业操作">
+        <RouterLink v-for="[key,label,color] in [['tasks','小组分工','sand'],['shared','共享空间','sage'],['final','总提交','lilac']]" :key="key" :to="viewLink(key)" :class="[color, { active: panel === key || key === 'final' && panel === 'formal' }]">{{ key === 'final' && !leader ? '提交记录' : label }}</RouterLink>
+      </nav>
+      <LoadState :busy="work.busy.value" :error="work.error.value" @retry="work.load">
+        <section v-if="isGroup && panel === 'tasks'" class="card padded">
+          <div class="split section-head"><h2>小组分工</h2><button v-if="leader" class="button primary" @click="dialog = 'task'; actionError = ''"><Plus :size="17"/>新增任务</button></div>
+          <div class="table-scroll">
+            <table v-if="tasks.length">
+              <thead><tr><th>任务</th><th>负责人</th><th>进度</th></tr></thead>
+              <tbody>
+                <tr v-for="task in tasks" :key="task.id">
+                  <td>{{ task.title }}</td>
+                  <td>
+                    <select v-if="leader" :value="task.assigneeUserId" :disabled="saving" :aria-label="task.title + '负责人'" @change="changeAssignee(task, $event)">
+                      <option v-for="member in group.members" :key="idOf(member)" :value="idOf(member)">{{ person(member) }}</option>
+                    </select>
+                    <span v-else>{{ person(group.members?.find(member => idOf(member) === task.assigneeUserId)) }}</span>
+                  </td>
+                  <td>
+                    <select v-if="task.assigneeUserId === myId" :value="task.status" :disabled="saving" :aria-label="task.title + '进度'" @change="changeStatus(task, $event)">
+                      <option value="PENDING">待提交</option><option value="COMPLETED">已完成</option>
+                    </select>
+                    <span v-else class="pill" :class="{ answered: task.status === 'COMPLETED' }">{{ statusText(task.status) }}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <p v-else class="muted">暂无小组分工</p>
+          </div>
+          <div class="toolbar footer-actions">
+            <RouterLink class="button" :to="viewLink('shared')"><FolderOpen :size="17"/>进入共享空间</RouterLink>
+            <RouterLink v-if="leader" class="button primary" :to="viewLink('final')">去总提交</RouterLink>
+          </div>
+        </section>
+        <section v-else-if="isGroup && panel === 'shared'" class="card padded">
+          <div class="split section-head">
+            <h2>共享空间</h2>
+            <button class="button primary" :disabled="!owned.length" @click="dialog = 'share'; sharedTask = owned[0].id; actionError = ''"><Upload :size="17"/>上传成果</button>
+          </div>
+          <p v-if="!owned.length" class="muted">分配给自己的任务可上传成果。</p>
+          <LoadState :busy="artifactChoices.busy.value" :error="artifactChoices.error.value" :empty="!artifacts.length" message="暂无共享成果" @retry="artifactChoices.load">
+            <div v-for="artifact in artifacts" :key="artifact.id" class="artifact">
+              <p class="muted">{{ taskName(artifact) }} · {{ person(group.members?.find(member => idOf(member) === artifact.uploaderUserId)) }} · {{ timeLabel(artifact.createdAt) }}</p>
+              <AttachmentList :files="artifact.attachment ? [artifact.attachment] : []" context="GROUP_ARTIFACT" :record-id="artifact.id"/>
+            </div>
+          </LoadState>
+          <Pager v-model:page="artifactPage" :result="artifactChoices.data.value"/>
+        </section>
+        <div v-else class="columns submission-columns">
+          <section class="card padded requirements">
+            <h2>作业要求</h2>
+            <p v-if="isGroup && panel === 'formal'" class="muted">代表 {{ group.name }} 提交 · {{ person(session.account?.user) }}</p>
+            <p class="prewrap">{{ assignment?.requirements || '暂无补充要求' }}</p>
+            <template v-if="assignment?.submissionInstructions"><h3>提交说明</h3><p class="prewrap">{{ assignment.submissionInstructions }}</p></template>
+            <template v-if="assignment?.gradingInstructions"><h3>评分说明</h3><p class="prewrap">{{ assignment.gradingInstructions }}</p></template>
+            <p v-if="assignment?.maxScore != null" class="muted">满分 {{ assignment.maxScore }}</p>
+          </section>
+          <section class="card padded">
+            <template v-if="panel === 'feedback'">
+              <h2>评分与反馈</h2>
+              <div v-if="work.data.value?.feedback">
+                <p class="score"><strong>{{ work.data.value.feedback.score }}</strong> / {{ work.data.value.feedback.maxScore }}</p>
+                <p class="prewrap">{{ work.data.value.feedback.comment || '暂无文字评语' }}</p>
+                <small class="muted">{{ timeLabel(work.data.value.feedback.publishedAt) }} 发布</small>
+              </div>
+              <p v-else class="muted">评分暂未发布。</p>
+            </template>
+            <div v-if="submission" class="submitted">
+              <h2 class="toolbar"><CheckCircle2 :size="20"/>提交记录</h2>
+              <p class="muted">{{ timeLabel(submission.submittedAt) }} 提交<span v-if="isGroup && submission.submitterUserId"> · {{ person(group.members?.find(member => idOf(member) === submission.submitterUserId)) }}</span></p>
+              <p class="prewrap">{{ submission.description }}</p>
+              <AttachmentList :files="submission.attachments" context="SUBMISSION" :record-id="submission.id"/>
+            </div>
+            <template v-else-if="panel !== 'feedback'">
+              <div class="split section-head">
+                <h2>{{ isGroup ? (leader ? panel === 'formal' ? '小组作业正式提交' : '小组总提交' : '小组提交记录') : '提交个人作业' }}</h2>
+                <RouterLink v-if="isGroup && maySubmit && panel === 'final'" class="button" :to="viewLink('formal')">进入正式提交页</RouterLink>
+                <RouterLink v-if="isGroup && panel === 'formal'" class="button" :to="viewLink('tasks')">查看小组分工</RouterLink>
+              </div>
+              <form v-if="maySubmit" class="form" @submit.prevent="dialog = 'submit'; actionError = ''">
+                <label v-if="!isGroup || panel === 'formal'">提交说明<textarea v-model="description" rows="4" placeholder="可填写说明，说明或附件至少提供一项"/></label>
+                <div v-if="isGroup" class="artifact-picker">
+                  <h3>从共享空间选择</h3>
+                  <LoadState :busy="artifactChoices.busy.value" :error="artifactChoices.error.value" :empty="!artifacts.length" message="暂无可选成果" @retry="artifactChoices.load">
+                    <label v-for="artifact in artifacts" :key="artifact.id" class="check">
+                      <input type="checkbox" :checked="chosen.includes(artifact.id)" :disabled="finalPending || (!chosen.includes(artifact.id) && chosen.length + finalFiles.length >= (panel === 'final' ? 1 : 3))" @change="selectArtifact(artifact.id, $event)">
+                      {{ artifact.attachment?.filename ?? artifact.attachment?.originalFilename ?? '成果附件' }}
+                    </label>
+                  </LoadState>
+                  <Pager v-model:page="artifactPage" :result="artifactChoices.data.value"/>
+                </div>
+                <UploadZone v-model="finalFiles" v-model:pending="finalPending" :limit="(isGroup && panel === 'final' ? 1 : 3) - chosen.length" :disabled="saving"/>
+                <button class="button primary" :disabled="saving || finalPending || (!description.trim() && !finalFiles.length && !chosen.length)">提交作业</button>
+              </form>
+              <p v-else class="muted">{{ isGroup && !leader ? '等待组长汇总并提交。' : '当前已无法提交这份作业。' }}</p>
+            </template>
+          </section>
+        </div>
+      </LoadState>
+    </template>
+  </LoadState>
+  <Modal v-if="dialog === 'task'" title="新增分工" :locked="saving" @close="closeDialog">
+    <form class="form" @submit.prevent="addTask">
+      <label>任务名称<input v-model.trim="taskTitle" required></label>
+      <label>负责人<select v-model="assignee" required><option value="" disabled>选择组员</option><option v-for="member in group.members" :key="idOf(member)" :value="idOf(member)">{{ person(member) }}</option></select></label>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :disabled="saving || !taskTitle.trim()">保存分工</button>
+    </form>
+  </Modal>
+  <Modal v-if="dialog === 'leader'" title="移交组长" :locked="saving" @close="closeDialog">
+    <form class="form" @submit.prevent="transfer">
+      <p>移交后，新组长负责调整分工和总提交。</p>
+      <label>新组长<select v-model="leaderId" required><option value="" disabled>选择组员</option><option v-for="member in group.members?.filter(item => idOf(item) !== myId)" :key="idOf(member)" :value="idOf(member)">{{ person(member) }}</option></select></label>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :disabled="saving">确认移交</button>
+    </form>
+  </Modal>
+  <Modal v-if="dialog === 'share'" title="上传阶段成果" :locked="saving || sharedPending" @close="closeDialog">
+    <form class="form" @submit.prevent="share">
+      <label>对应任务<select v-model="sharedTask" required><option v-for="task in owned" :key="task.id" :value="task.id">{{ task.title }}</option></select></label>
+      <UploadZone v-model="sharedFiles" v-model:pending="sharedPending" :limit="1" :disabled="saving"/>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :disabled="saving || sharedPending || !sharedFiles.length">上传到共享空间</button>
+    </form>
+  </Modal>
+  <Modal v-if="dialog === 'submit'" title="确认提交作业" :locked="saving" @close="closeDialog">
+    <p>提交后将生成正式记录。请确认说明和附件已核对。</p>
+    <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+    <button class="button primary" :disabled="saving" @click="submitFinal">{{ saving ? '正在提交…' : '确认提交' }}</button>
+  </Modal>
+</template>

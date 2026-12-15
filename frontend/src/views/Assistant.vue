@@ -1,0 +1,183 @@
+<script setup>
+import { nextTick, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { ArrowUp, ArrowUpRight, History, Plus } from 'lucide-vue-next'
+import AzhuMascot from '../AzhuMascot.vue'
+import { get, post, requestId, session } from '../api'
+import { useMascotTips } from '../mascotTips'
+import { markdown, rows, timeLabel, useAction, useLoad } from '../shared'
+const route = useRoute()
+const router = useRouter()
+const active = ref(route.query.chat ?? '')
+const input = ref('')
+const messages = ref([])
+const before = ref(null)
+const history = ref([])
+const olderHistory = ref(null)
+const showHistory = ref(false)
+const pendingQuestion = ref('')
+const thread = ref()
+const compose = ref()
+const prompts = useLoad(() => true, () => get('/ai/quick-prompts'), [])
+const loaded = useLoad(active, async () => active.value ? get('/ai/conversations/' + active.value + '/messages') : null)
+const { saving, actionError, run } = useAction()
+const historyAction = useAction()
+const { tip, show: greetAzhu, dismiss: closeTip, hold: holdTip, resume: resumeTip } = useMascotTips([
+  { label: '作业没头绪？一起拆步骤', question: '你能帮我把这份作业要求拆成几个可执行的步骤吗？' },
+  { label: '想先排个学习计划？', question: '能帮我做一个这周的学习和作业计划吗？' },
+  { label: '复习从哪里开始？', question: '能根据我接下来发的课程资料，帮我列一份复习提纲吗？' },
+], () => !showHistory.value && !messages.value.length && !pendingQuestion.value && !input.value.trim() && !saving.value, 3200)
+let attempt
+let settingConversation = false
+watch(() => route.query.chat, value => {
+  if (!settingConversation) active.value = value ?? ''
+})
+watch(active, () => {
+  if (settingConversation) return
+  messages.value = []
+  before.value = null
+  pendingQuestion.value = ''
+  input.value = ''
+  actionError.value = ''
+  attempt = null
+})
+async function scrollEnd() {
+  await nextTick()
+  if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
+}
+async function fillQuestion(question) {
+  input.value = question
+  closeTip()
+  await nextTick()
+  compose.value?.focus()
+}
+watch(loaded.data, async value => {
+  if (pendingQuestion.value) return
+  messages.value = rows(value)
+  before.value = value?.nextBeforeId ?? null
+  await scrollEnd()
+})
+async function loadHistory(append = false) {
+  await historyAction.run(async () => {
+    const result = await get('/ai/conversations', { beforeId: append ? olderHistory.value : undefined })
+    history.value = append ? [...history.value, ...rows(result)] : rows(result)
+    olderHistory.value = result.nextBeforeId
+  })
+}
+function openHistory() {
+  showHistory.value = true
+  loadHistory()
+}
+async function select(id) {
+  showHistory.value = false
+  if (active.value === String(id ?? '') && !id) {
+    input.value = ''
+    attempt = null
+    actionError.value = ''
+    return
+  }
+  await router.replace({ path: '/ai', query: id ? { chat: String(id) } : {} })
+}
+async function loadOlder() {
+  if (!before.value) return
+  await run(async () => {
+    const result = await get('/ai/conversations/' + active.value + '/messages', { beforeId: before.value })
+    messages.value = [...rows(result), ...messages.value]
+    before.value = result.nextBeforeId
+  })
+}
+async function send() {
+  await run(async () => {
+    const content = input.value.trim()
+    if (!content) return
+    if (content.length > 4000) throw new Error('问题最多 4000 个字符。')
+    if (!active.value) {
+      const record = await post('/ai/conversations')
+      settingConversation = true
+      try {
+        active.value = String(record.id)
+        await router.replace({ path: '/ai', query: { chat: active.value } })
+      } finally {
+        settingConversation = false
+      }
+    }
+    if (attempt?.content !== content || attempt?.conversation !== active.value) {
+      attempt = { content, conversation: active.value, id: requestId() }
+    }
+    pendingQuestion.value = content
+    await scrollEnd()
+    try {
+      const answer = await post('/ai/conversations/' + active.value + '/messages', { clientRequestId: attempt.id, content })
+      if (answer.status === 'FAILED') throw new Error('生成回复失败，请使用当前问题重试。')
+      if (answer.status === 'PENDING') throw new Error('助手仍在生成回复，请稍后重试。')
+      const existing = messages.value.findIndex(item => item.id === answer.id)
+      if (existing < 0) messages.value.push(answer)
+      else messages.value[existing] = answer
+      input.value = ''
+      attempt = null
+    } catch (error) {
+      if (error.code === 40908) throw new Error('已有回复正在生成，请稍后用当前问题重试。')
+      if (error.code === 50302) throw new Error('服务端尚未配置 DeepSeek，暂时无法生成回复。')
+      throw error
+    } finally {
+      pendingQuestion.value = ''
+      await scrollEnd()
+    }
+  })
+}
+</script>
+<template>
+  <div class="page-head split"><h1>AI 学习助手</h1>
+    <div class="toolbar"><button class="button" :disabled="saving" @click="select(null)"><Plus :size="17"/>新对话</button><button class="button" :disabled="saving" @click="openHistory"><History :size="17"/>查看历史聊天记录</button></div>
+  </div>
+  <section class="card chat">
+    <div ref="thread" class="chat-thread">
+      <div v-if="loaded.busy.value && !messages.length && !pendingQuestion && active" class="state">正在加载对话…</div>
+      <LoadState v-else :error="loaded.error.value" @retry="loaded.load">
+        <div v-if="!messages.length && !pendingQuestion" class="chat-welcome">
+          <div class="azhu-stage" :class="{ 'azhu-speaking': tip }">
+            <button class="azhu-greet" type="button" aria-label="和阿竹打招呼" :aria-expanded="Boolean(tip)" aria-controls="azhu-welcome-tip" :disabled="saving || Boolean(input.trim())" @click="greetAzhu">
+              <AzhuMascot full/>
+            </button>
+            <div id="azhu-welcome-tip">
+              <button v-if="tip" :key="tip.label" type="button" class="azhu-tip welcome-tip" @focus="holdTip" @blur="resumeTip" @click="fillQuestion(tip.question)">
+                {{ tip.label }} <ArrowUpRight :size="14" aria-hidden="true"/>
+              </button>
+            </div>
+          </div>
+          <h2>今天想聊点什么？</h2>
+          <p v-if="session.account?.demo" class="muted">演示会话使用示例回复。</p>
+          <div class="prompts"><button v-for="prompt in prompts.data.value" :key="prompt" class="button" @click="input = prompt">{{ prompt }} <ArrowUpRight :size="15" aria-hidden="true"/></button></div>
+          <p v-if="prompts.error.value" class="error">{{ prompts.error.value }} <button class="text-button" @click="prompts.load">重试</button></p>
+        </div>
+        <button v-if="before" class="button older" :disabled="saving" @click="loadOlder">加载较早的消息</button>
+        <div v-for="message in messages" :key="message.id" class="chat-turn">
+          <div class="chat-user prewrap">{{ message.question }}</div>
+          <div class="chat-reply">
+            <AzhuMascot class="reply-mascot"/>
+            <article v-if="message.answer" class="chat-answer prose" v-html="markdown(message.answer)"/>
+            <p v-else class="chat-answer muted">{{ message.status === 'PENDING' ? '阿竹正在想…' : '这一条回复生成失败。' }}</p>
+          </div>
+        </div>
+        <div v-if="pendingQuestion" class="chat-turn">
+          <div class="chat-user prewrap">{{ pendingQuestion }}</div>
+          <div class="chat-reply azhu-thinking" role="status"><AzhuMascot class="reply-mascot"/><p class="chat-answer muted">阿竹正在想…</p></div>
+        </div>
+      </LoadState>
+    </div>
+    <form class="chat-form" @submit.prevent="send">
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+      <div class="chat-compose">
+        <textarea ref="compose" v-model="input" :disabled="saving" maxlength="4000" rows="3" aria-label="向助手提问" placeholder="输入你的问题…"/>
+        <button class="button primary" :disabled="saving || !input.trim()" aria-label="发送"><ArrowUp :size="20"/></button>
+      </div>
+      <small class="muted">{{ input.length }} / 4000</small>
+    </form>
+  </section>
+  <Modal v-if="showHistory" title="历史聊天记录" @close="showHistory = false">
+    <LoadState :busy="historyAction.saving.value && !history.length" :error="historyAction.actionError.value" :empty="!history.length" message="暂无历史对话" @retry="loadHistory()">
+      <button v-for="conversation in history" :key="conversation.id" class="notice-row split" @click="select(conversation.id)"><span>{{ conversation.title }}</span><small>{{ timeLabel(conversation.updatedAt) }}</small></button>
+      <button v-if="olderHistory" class="button older" :disabled="historyAction.saving.value" @click="loadHistory(true)">加载更多</button>
+    </LoadState>
+  </Modal>
+</template>
