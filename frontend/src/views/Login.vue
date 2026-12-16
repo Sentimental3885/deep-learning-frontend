@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Eye, EyeOff, GraduationCap } from 'lucide-vue-next'
+import { workspaces } from '../roles'
 import AzhuMascot from '../AzhuMascot.vue'
 import { api, demoEnabled, post, setAccount } from '../api'
 import { rows, useAction, useLoad } from '../shared'
@@ -40,7 +41,7 @@ async function submit() {
       return router.replace({ path: '/login', query: { changed: '1', next: route.query.next } })
     }
     const login = await api('/auth/login', { method: 'POST', public: true, body: { schoolId: Number(schoolId.value), stid: stid.value.trim(), password: password.value } })
-    if (login.user?.role !== 3) throw new Error('请使用学生账号登录。')
+    if (!workspaces[login.user?.role]) throw new Error('无法识别账号角色。')
     setAccount(login)
     password.value = ''
     if (login.user.mustChangePassword) return router.replace({ path: '/password', query: { next: route.query.next } })
@@ -61,7 +62,7 @@ function demoLogin() {
       <AzhuMascot class="login-mascot" full/>
     </div>
     <section class="login-form" aria-labelledby="login-title">
-      <h2 id="login-title">{{ changingPassword ? '修改密码' : '学生登录' }}</h2>
+      <h2 id="login-title">{{ changingPassword ? '修改密码' : '账号登录' }}</h2>
       <p v-if="route.query.changed" class="good" role="status">密码已更新，请使用新密码登录。</p>
       <form class="form" @submit.prevent="submit">
         <template v-if="!changingPassword">

@@ -6,8 +6,12 @@ import Modal from './Modal.vue'
 import Pager from './Pager.vue'
 import { readerEnabled, session } from './api'
 import './styles.css'
+import { redirectFor, workspaces } from './roles'
 
 const routes = [
+  ...workspaces.slice(0, 3).map(({ path }, role) => ({
+    path, meta: { role }, component: () => import('./views/Workspace.vue'),
+  })),
   { path: '/login', component: () => import('./views/Login.vue'), meta: { standalone: true } },
   { path: '/password', component: () => import('./views/Login.vue'), meta: { standalone: true } },
   { path: '/', component: () => import('./views/Home.vue') },
@@ -31,17 +35,12 @@ const router = createRouter({
 })
 function sessionRedirect(to) {
   if (to.path === '/reader' && !readerEnabled) return '/'
-  const user = session.account?.user
-  if (!user && to.path !== '/login') return { path: '/login', query: { next: to.fullPath } }
-  if (user?.mustChangePassword && to.path !== '/password') {
-    return { path: '/password', query: { next: to.path === '/login' ? to.query.next : to.fullPath } }
-  }
-  if (user && !user.mustChangePassword && ['/login', '/password'].includes(to.path)) return '/'
+  return redirectFor(to, session.account?.user)
 }
 router.beforeEach(sessionRedirect)
 watch(() => [session.account?.user?.userId, session.account?.user?.mustChangePassword], () => {
   const current = router.currentRoute.value
   const redirect = sessionRedirect(current)
-  if (redirect && !current.meta.standalone) router.replace(redirect)
+  if (redirect && !['/login', '/password'].includes(current.path)) router.replace(redirect)
 })
 createApp(App).component('LoadState', LoadState).component('Modal', Modal).component('Pager', Pager).use(router).mount('#app')
