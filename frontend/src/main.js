@@ -12,7 +12,7 @@ import { redirectFor } from './roles'
 const routes = [
   { path: '/super-admin', meta: { role: 0 }, component: () => import('./views/Schools.vue') },
   { path: '/admin/:section?', meta: { role: 1 }, component: () => import('./views/Admin.vue') },
-  { path: '/teacher', meta: { role: 2 }, component: () => import('./views/Workspace.vue') },
+  { path: '/teacher/:offeringId?', meta: { role: 2 }, component: () => import('./views/Workspace.vue') },
   { path: '/login', component: () => import('./views/Login.vue'), meta: { standalone: true } },
   { path: '/password', component: () => import('./views/Login.vue'), meta: { standalone: true } },
   { path: '/', component: () => import('./views/Home.vue') },
