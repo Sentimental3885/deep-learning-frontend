@@ -1,7 +1,7 @@
 <script setup>
 import { ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
-import { get, patch, post, put, removeDraft } from '../api'
+import { get, patch, post, put, removeDraft, session } from '../api'
 import { rows, timeLabel, useAction, useLoad } from '../shared'
 import UploadZone from '../UploadZone.vue'
 import AttachmentList from '../AttachmentList.vue'
@@ -48,6 +48,7 @@ function close() {
   return Promise.allSettled(unused.map(file => removeDraft(file.id)))
 }
 function navigate() {
+  if (!session.account) return true
   if (saving.value || pending.value) return false
   if (draft.value && !window.confirm('放弃当前编辑内容？')) return false
   close()

@@ -16,7 +16,21 @@ function readSession() {
 }
 
 export const session = reactive({ account: readSession() })
+let sessionController = new AbortController()
+let generation = 0
+let refreshRequest
+const cache = new Map()
+
 export function setAccount(account) {
+  sessionController.abort()
+  sessionController = new AbortController()
+  generation++
+  refreshRequest = null
+  cache.clear()
+  updateAccount(account)
+}
+
+export function updateAccount(account) {
   session.account = account
   if (account) sessionStorage.setItem(storageKey, JSON.stringify(account))
   else sessionStorage.removeItem(storageKey)
@@ -30,78 +44,134 @@ export class ApiError extends Error {
   }
 }
 
-let refreshRequest
+const messages = {
+  40101: '学校、学工号或密码有误。',
+  40301: '请先修改密码。',
+  42900: '登录过于频繁，请稍后再试。',
+  40906: '该学工号已被使用。',
+  40910: '学校名称已存在。',
+  50303: '助手暂时繁忙，请稍后重试。',
+}
+
 async function transport(path, { method = 'GET', body, token, query, signal } = {}) {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(query || {})) {
     if (value !== undefined && value !== null && value !== '') search.set(key, value)
   }
-  const response = await fetch(baseUrl + path + (search.size ? '?' + search : ''), {
+  const url = baseUrl + path + (search.size ? '?' + search : '')
+  const timeout = AbortSignal.timeout(path.startsWith('/ai/') ? 110000 : 20000)
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const request = {
     method,
-    signal,
+    signal: requestSignal,
     headers: {
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
       ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
-  }).catch(() => {
-    throw new ApiError('连接后端失败，请检查网络或服务是否启动。', 0)
-  })
-  const envelope = await response.json().catch(() => null)
-  if (!response.ok || envelope?.code !== 0) {
-    throw new ApiError(envelope?.msg || '服务暂时无法响应，请稍后重试。', response.status, envelope?.code)
   }
-  return envelope.data
+  // Retry one transient read. Mutations may already have reached the server.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const response = await fetch(url, request)
+      const envelope = await response.json().catch(() => null)
+      requestSignal.throwIfAborted()
+      if (response.ok && envelope?.code === 0) return envelope.data
+      const fallback = response.status >= 500 ? '服务暂时不可用，请稍后重试。' : '响应格式异常，请检查接口地址。'
+      throw new ApiError(messages[envelope?.code] || envelope?.msg || fallback, response.status, envelope?.code)
+    } catch (error) {
+      if (requestSignal.aborted) {
+        if (requestSignal.reason?.name === 'TimeoutError') throw new ApiError('请求超时，请重试。', 0)
+        throw requestSignal.reason
+      }
+      const transient = error instanceof TypeError || [502,503,504].includes(error.status)
+      if (!attempt && transient && method === 'GET') continue
+      if (error instanceof ApiError) throw error
+      throw new ApiError('连接后端失败，请检查网络或服务是否启动。', 0)
+    }
+  }
+}
+
+function checkSession(version) {
+  if (generation !== version) throw new ApiError('登录状态已变更，请重新操作。', 401)
+}
+
+async function refresh(version, token) {
+  try {
+    const tokens = await transport('/auth/refresh', { method:'POST', token })
+    checkSession(version)
+    updateAccount({ ...session.account, ...tokens })
+  } finally {
+    if (version === generation) refreshRequest = null
+  }
 }
 
 export async function api(path, options = {}) {
+  if (options.public) return transport(path, options)
+  const version = generation
   const account = session.account
-  if (demoEnabled && account?.demo && !options.public) {
+  if (!account) throw new ApiError('请先登录。', 401)
+  const signal = options.signal ? AbortSignal.any([sessionController.signal, options.signal]) : sessionController.signal
+  const mutation = options.method && options.method !== 'GET'
+  if (mutation) cache.clear()
+  if (demoEnabled && account.demo) {
     const { demo } = await import('./demo.js')
     return demo(path, options)
   }
-  if (options.public) return transport(path, options)
-  try {
-    return await transport(path, { ...options, token: account?.accessToken })
-  } catch (error) {
-    if (error.code === 40301 && session.account) {
-      setAccount({ ...session.account, user: { ...session.account.user, mustChangePassword: true } })
+  for (let attempt = 0; ; attempt++) {
+    checkSession(version)
+    const { accessToken, refreshToken } = session.account
+    try {
+      const result = await transport(path, { ...options, signal, token:accessToken })
+      checkSession(version)
+      if (mutation) cache.clear()
+      return result
+    } catch (error) {
+      checkSession(version)
+      if (!attempt && error.code === 40103 && refreshToken) {
+        if (session.account.refreshToken === refreshToken) {
+          refreshRequest ??= refresh(version, refreshToken)
+          try {
+            await refreshRequest
+          } catch (failure) {
+            if (version === generation && [40102,40104,40105].includes(failure.code)) setAccount(null)
+            throw failure
+          }
+        }
+        continue
+      }
+      if (error.code === 40301) {
+        updateAccount({ ...session.account, user:{ ...session.account.user, mustChangePassword:true } })
+      }
+      if ([40102,40103,40104,40105].includes(error.code) && accessToken === session.account.accessToken) setAccount(null)
       throw error
     }
-    if (error.code !== 40103 || !account?.refreshToken) {
-      if (account && [40102, 40104, 40105].includes(error.code)) setAccount(null)
-      throw error
-    }
-    if (session.account?.refreshToken === account.refreshToken) {
-      const refreshToken = account.refreshToken
-      refreshRequest ||= transport('/auth/refresh', { method: 'POST', token: refreshToken })
-        .then(tokens => {
-          if (session.account?.refreshToken === refreshToken) setAccount({ ...account, ...tokens })
-        })
-        .catch(failure => {
-          if ([40104, 40105].includes(failure.code) && session.account?.refreshToken === refreshToken) setAccount(null)
-          throw failure
-        })
-        .finally(() => { refreshRequest = null })
-      await refreshRequest
-    }
-    if (!session.account || session.account.user?.userId !== account.user?.userId) throw error
-    return transport(path, { ...options, token: session.account.accessToken })
   }
 }
 
-export const get = (path, query) => api(path, { query })
+// Only share immutable reads. Lists edited in-place by views must remain independent.
+export function get(path, query) {
+  if (!['/academic/terms','/learning/calendar','/notifications/unread-count'].includes(path)) return api(path, { query })
+  const key = path + JSON.stringify(query ?? {})
+  const cached = cache.get(key)
+  if (cached && cached.expires > Date.now()) return cached.promise
+  const ttl = path === '/notifications/unread-count' ? 5000 : 30000
+  const promise = api(path, { query }).catch(error => {
+    if (cache.get(key)?.promise === promise) cache.delete(key)
+    throw error
+  })
+  if (cache.size >= 50) cache.delete(cache.keys().next().value)
+  cache.set(key, { promise, expires:Date.now() + ttl })
+  return promise
+}
 export const post = (path, body) => api(path, { method: 'POST', body })
 export const put = (path, body) => api(path, { method: 'PUT', body })
 export const patch = (path, body) => api(path, { method: 'PATCH', body })
 
 export async function logout() {
-  const account = session.account
-  try {
-    if (account?.refreshToken) await transport('/auth/logout', { method: 'POST', token: account.refreshToken })
-  } finally {
-    setAccount(null)
-  }
+  const token = session.account?.refreshToken
+  setAccount(null)
+  if (token) await transport('/auth/logout', { method:'POST', token })
 }
 
 export function requestId() {
@@ -125,6 +195,8 @@ function putUploadFile(file, url, headers, signal, onProgress) {
       }
     }
     request.open('PUT', url)
+    request.timeout = 300000
+    request.ontimeout = () => reject(new ApiError('文件传输超时，请重试。', 0))
     for (const [name, value] of Object.entries(headers ?? {})) request.setRequestHeader(name, value)
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) resolve()

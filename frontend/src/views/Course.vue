@@ -100,10 +100,10 @@ function downloadText(item) {
         <div class="split section-head"><h2>{{ assignmentType === 'GROUP' ? '小组作业' : '个人作业' }}</h2><span class="muted">{{ list.data.value?.total ?? rows(list.data.value).length }} 项</span></div>
         <LoadState :busy="list.busy.value" :error="list.error.value" :empty="!rows(list.data.value).length" message="暂无发布的作业" @retry="list.load">
           <div v-for="item in rows(list.data.value)" :key="item.id" class="line split">
-            <div><h3>{{ item.title }}</h3><p class="muted">{{ timeLabel(item.dueAt) }} 截止 <template v-if="item.groupSummary"> · {{ item.groupSummary.name }} · {{ item.groupSummary.completedTasks ?? 0 }} / {{ item.groupSummary.totalTasks ?? 0 }} 项分工已完成</template></p></div>
+            <div><h3>{{ item.title }}</h3><p class="muted">{{ timeLabel(item.dueAt) }} 截止 <template v-if="item.groupSummary"> · {{ item.groupSummary.completedTasks ?? 0 }} / {{ item.groupSummary.totalTasks ?? 0 }} 项分工已完成</template></p></div>
             <div class="toolbar"><span class="pill" :class="item.submissionStatus?.toLowerCase()">{{ statusText(item.submissionStatus) }}</span>
-              <span v-if="assignmentType === 'GROUP' && item.groupSummary === null" class="muted">尚未分组</span>
-              <RouterLink v-else class="button" :to="{ path: assignmentPath(offeringId, item.id) + (item.feedbackAvailable || item.submissionStatus === 'GRADED' ? '/feedback' : assignmentType === 'GROUP' ? '/tasks' : ''), query: { term: route.query.term ?? course.data.value?.termId } }">{{ item.feedbackAvailable || item.submissionStatus === 'GRADED' ? '查看反馈' : assignmentType === 'GROUP' ? '查看分工' : item.submissionStatus === 'NOT_SUBMITTED' ? '去提交' : '查看作业' }}<ArrowRight :size="16"/></RouterLink>
+              <span v-if="assignmentType === 'GROUP' && item.groupSummary == null" class="muted">尚未分组</span>
+              <RouterLink v-else class="button" :to="{ path: assignmentPath(offeringId, item.id) + (item.feedbackAvailable || item.submissionStatus === 'GRADED' ? '/feedback' : assignmentType === 'GROUP' ? '/tasks' : ''), query: { term: route.query.term ?? course.data.value?.termId } }">{{ item.feedbackAvailable || item.submissionStatus === 'GRADED' ? '查看反馈' : assignmentType === 'GROUP' ? '查看分工' : item.submissionStatus === 'NOT_SUBMITTED' && Date.parse(item.dueAt) > Date.now() ? '去提交' : '查看作业' }}<ArrowRight :size="16"/></RouterLink>
             </div>
           </div>
         </LoadState>

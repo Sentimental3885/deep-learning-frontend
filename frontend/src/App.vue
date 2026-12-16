@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Bell, BookOpen, CalendarDays, GraduationCap, House, Newspaper, LogOut, PanelLeft, Search } from 'lucide-vue-next'
 import { workspaces } from './roles'
 import AssistantLauncher from './AssistantLauncher.vue'
-import { api, get, put, logout, readerEnabled, session, setAccount } from './api'
+import { api, get, put, logout, readerEnabled, session, setAccount, updateAccount } from './api'
 import { assignmentTarget, person, rows, timeLabel, useAction, useLoad } from './shared'
 const route = useRoute()
 const router = useRouter()
@@ -109,7 +109,7 @@ watch(() => account.value?.user?.userId, async id => {
       const user = await api('/auth/me')
       if (session.account?.user?.userId !== id) return
       if (!workspaces[user.role]) return setAccount(null)
-      setAccount({ ...session.account, user })
+      updateAccount({ ...session.account, user })
       if (user.mustChangePassword) return
     } catch {
       if (!session.account || session.account.user.mustChangePassword) return
@@ -170,8 +170,9 @@ function search() {
   if (query.value.trim()) router.push({ path: '/search', query: { q: query.value.trim() } })
 }
 async function leave() {
-  try { await logout() } catch { /* local credentials were removed */ }
-  router.replace('/login')
+  const request = logout()
+  active.value = ''
+  await request.catch(() => {})
 }
 </script>
 <template>

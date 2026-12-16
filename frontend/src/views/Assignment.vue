@@ -76,7 +76,7 @@ async function closeDialog() {
   if (previous === 'share') await clearFiles(sharedFiles)
 }
 async function guardNavigation(to, from) {
-  if (to.path === from.path) return true
+  if (!session.account || to.path === from.path) return true
   if (saving.value || finalPending.value || sharedPending.value) return false
   if ((description.value.trim() || finalFiles.value.length || chosen.value.length || sharedFiles.value.length) &&
       !window.confirm('离开后将清空尚未提交的内容。确定离开？')) return false
@@ -105,6 +105,7 @@ function selectArtifact(id, event) {
 }
 async function submitFinal() {
   const result = await write(async () => {
+    if (!maySubmit.value || Date.parse(assignment.value.dueAt) <= Date.now()) throw new Error('当前无法提交，请检查截止时间和小组权限。')
     const payload = { description: description.value.trim(), uploadIds: [...new Set(finalFiles.value.map(file => file.id))] }
     if (isGroup.value) payload.artifactIds = [...chosen.value]
     const attachmentCount = payload.uploadIds.length + (payload.artifactIds?.length ?? 0)

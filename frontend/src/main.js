@@ -39,9 +39,9 @@ function sessionRedirect(to) {
   return redirectFor(to, session.account?.user)
 }
 router.beforeEach(sessionRedirect)
-watch(() => [session.account?.user?.userId, session.account?.user?.mustChangePassword], () => {
+watch(() => [session.account?.user?.userId, session.account?.user?.role, session.account?.user?.mustChangePassword], () => {
   const current = router.currentRoute.value
   const redirect = sessionRedirect(current)
-  if (redirect && !['/login', '/password'].includes(current.path)) router.replace(redirect)
+  if (redirect && current.path !== '/login' && (current.path !== '/password' || !session.account)) router.replace(redirect)
 })
 createApp(App).component('LoadState', LoadState).component('Modal', Modal).component('Pager', Pager).use(router).mount('#app')

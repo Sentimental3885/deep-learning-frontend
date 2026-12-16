@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Eye, EyeOff, GraduationCap } from 'lucide-vue-next'
 import { workspaces } from '../roles'
 import AzhuMascot from '../AzhuMascot.vue'
-import { api, demoEnabled, post, setAccount } from '../api'
+import { api, demoEnabled, post, session, setAccount } from '../api'
 import { rows, useAction, useLoad } from '../shared'
 const router = useRouter()
 const route = useRoute()
@@ -72,7 +72,7 @@ function demoLogin() {
               <option v-for="school in schools" :key="school.id" :value="school.id">{{ school.schoolName }}</option>
             </select>
           </label>
-          <label>学号<input v-model.trim="stid" autocomplete="username" autocapitalize="off" spellcheck="false" :disabled="saving" required></label>
+          <label>学工号<input v-model.trim="stid" autocomplete="username" autocapitalize="off" spellcheck="false" :disabled="saving" required></label>
         </template>
         <div class="password-field">
           <label for="student-password">{{ changingPassword ? '当前密码' : '密码' }}
@@ -100,6 +100,7 @@ function demoLogin() {
         <p class="muted">忘记密码请联系学校管理员。</p>
         <button v-if="demoEnabled" class="button" :class="{ primary: !!error }" :disabled="saving" @click="demoLogin">进入学生端演示</button>
       </div>
+      <button v-else-if="route.query.edit === '1' && !session.account?.user?.mustChangePassword" class="text-button" :disabled="saving" @click="router.replace('/')">取消</button>
       <button v-else class="text-button" :disabled="saving" @click="setAccount(null); router.replace({ path: '/login', query: { next: route.query.next } })">返回登录</button>
     </section>
   </main>

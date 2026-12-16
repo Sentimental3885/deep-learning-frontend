@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { session } from './api'
 const props = defineProps({ questions:Array, bank:String })
 const all = props.questions.map((_,i)=>i)
-const key = ['practice',session.account?.demo?'demo':session.account?.user?.id,props.bank].join(':')
+const key = ['practice',session.account?.demo?'demo':session.account?.user?.userId,props.bank].join(':')
 const version = JSON.stringify(props.questions)
 let saved
 try {
