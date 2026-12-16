@@ -6,13 +6,13 @@ import Modal from './Modal.vue'
 import Pager from './Pager.vue'
 import { readerEnabled, session } from './api'
 import './styles.css'
-import { redirectFor, workspaces } from './roles'
+import './staff.css'
+import { redirectFor } from './roles'
 
 const routes = [
-  ...workspaces.slice(0, 3).map(({ path }, role) => ({
-    path, meta: { role },
-    component: role === 0 ? () => import('./views/Schools.vue') : () => import('./views/Workspace.vue'),
-  })),
+  { path: '/super-admin', meta: { role: 0 }, component: () => import('./views/Schools.vue') },
+  { path: '/admin/:section?', meta: { role: 1 }, component: () => import('./views/Admin.vue') },
+  { path: '/teacher', meta: { role: 2 }, component: () => import('./views/Workspace.vue') },
   { path: '/login', component: () => import('./views/Login.vue'), meta: { standalone: true } },
   { path: '/password', component: () => import('./views/Login.vue'), meta: { standalone: true } },
   { path: '/', component: () => import('./views/Home.vue') },

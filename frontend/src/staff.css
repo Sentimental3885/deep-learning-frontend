@@ -1,0 +1,24 @@
+.staff-layout { display:grid; grid-template-columns:194px minmax(0,1fr); gap:clamp(20px,3vw,46px); align-items:start }
+.staff-nav { display:grid; gap:5px; position:sticky; top:calc(var(--top) + 28px) }
+.staff-nav a { display:flex; align-items:center; gap:13px; padding:14px 18px; border-radius:9px; color:var(--muted); font-weight:600; white-space:nowrap }
+.staff-nav a:hover { background:var(--line) }
+.staff-nav .chosen, .staff-nav .chosen:hover { color:white; background:var(--nav) }
+.staff-nav .chosen svg { color:var(--lime) }
+.staff-content { min-width:0 }
+.staff-table { overflow:auto; margin-top:18px; background:white; border:1px solid var(--line); border-radius:12px }
+.staff-table th { white-space:nowrap; background:#edf0f6 }
+.staff-table td, .staff-table th { padding:14px 16px; overflow-wrap:anywhere }
+.staff-table td:first-child { font-weight:600 }
+.staff-table td:last-child { white-space:nowrap }
+.staff-table tr:last-child td { border-bottom:none }
+.staff-table tbody tr:hover { background:#f8faff }
+.staff-table .text-button + .text-button { margin-left:14px }
+.staff-actions { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:16px }
+.staff-actions input { flex:1; min-width:130px }
+.staff-options { display:grid; gap:10px; max-height:240px; overflow:auto; padding:12px; border:1px solid var(--line); border-radius:8px }
+.staff-options label { overflow-wrap:anywhere }
+@media(max-width:850px) {
+  .staff-layout { display:block }
+  .staff-nav { display:flex; overflow:auto; position:static; margin-bottom:22px }
+  .staff-nav a { padding:10px 12px }
+}
