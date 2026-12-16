@@ -3,7 +3,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Bell, BookOpen, CalendarDays, GraduationCap, House, Newspaper, LogOut, PanelLeft, Search } from 'lucide-vue-next'
 import AssistantLauncher from './AssistantLauncher.vue'
-import { api, get, put, logout, session, setAccount } from './api'
+import { api, get, put, logout, readerEnabled, session, setAccount } from './api'
 import { assignmentTarget, person, rows, timeLabel, useAction, useLoad } from './shared'
 const route = useRoute()
 const router = useRouter()
@@ -32,7 +32,7 @@ const nav = [
   { to: '/', label: '学习乐园', icon: House },
   { to: '/courses', label: '我的课程', icon: BookOpen },
   { to: '/learning/calendar', label: '个人学习中心', icon: CalendarDays },
-  { to: '/reader', label: '外刊学习助手', icon: Newspaper },
+  ...(readerEnabled ? [{ to: '/reader', label: '外刊学习助手', icon: Newspaper }] : []),
 ]
 function current(to) {
   if (to === '/') return route.path === '/'

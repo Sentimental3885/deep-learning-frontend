@@ -1,0 +1,8 @@
+services:
+  frontend:
+    build: .
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
+    environment:
+      API_ORIGIN: ${API_ORIGIN:-https://deep-learning.sentiexception.com}
+    restart: unless-stopped

@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowRight, Eye, EyeOff, GraduationCap } from 'lucide-vue-next'
 import AzhuMascot from '../AzhuMascot.vue'
-import { api, post, setAccount } from '../api'
+import { api, demoEnabled, post, setAccount } from '../api'
 import { rows, useAction, useLoad } from '../shared'
 const router = useRouter()
 const route = useRoute()
@@ -97,7 +97,7 @@ function demoLogin() {
       </form>
       <div v-if="!changingPassword" class="login-options">
         <p class="muted">忘记密码请联系学校管理员。</p>
-        <button class="button" :class="{ primary: !!error }" :disabled="saving" @click="demoLogin">进入学生端演示</button>
+        <button v-if="demoEnabled" class="button" :class="{ primary: !!error }" :disabled="saving" @click="demoLogin">进入学生端演示</button>
       </div>
       <button v-else class="text-button" :disabled="saving" @click="setAccount(null); router.replace({ path: '/login', query: { next: route.query.next } })">返回登录</button>
     </section>

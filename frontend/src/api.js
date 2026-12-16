@@ -1,9 +1,15 @@
 import { reactive } from 'vue'
 
+export const demoEnabled = import.meta.env.VITE_ENABLE_DEMO === 'true'
+export const readerEnabled = import.meta.env.MODE === 'reader' ||
+  (import.meta.env.VITE_ENABLE_READER === 'true' && !!import.meta.env.VITE_READER_URL)
+const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/+$/, '')
 const storageKey = 'deep-sleep-student'
 function readSession() {
   try {
-    return JSON.parse(sessionStorage.getItem(storageKey))
+    const saved = JSON.parse(sessionStorage.getItem(storageKey))
+    if (saved?.demo && !demoEnabled) return null
+    return saved
   } catch {
     return null
   }
@@ -30,7 +36,7 @@ async function transport(path, { method = 'GET', body, token, query, signal } = 
   for (const [key, value] of Object.entries(query || {})) {
     if (value !== undefined && value !== null && value !== '') search.set(key, value)
   }
-  const response = await fetch('/api' + path + (search.size ? '?' + search : ''), {
+  const response = await fetch(baseUrl + path + (search.size ? '?' + search : ''), {
     method,
     signal,
     headers: {
@@ -50,7 +56,7 @@ async function transport(path, { method = 'GET', body, token, query, signal } = 
 
 export async function api(path, options = {}) {
   const account = session.account
-  if (account?.demo && !options.public) {
+  if (demoEnabled && account?.demo && !options.public) {
     const { demo } = await import('./demo.js')
     return demo(path, options)
   }
@@ -138,7 +144,7 @@ function putUploadFile(file, url, headers, signal, onProgress) {
 }
 
 export async function upload(file, signal, onProgress = () => {}) {
-  if (session.account?.demo) {
+  if (demoEnabled && session.account?.demo) {
     const { addDemoFile } = await import('./demo.js')
     signal?.throwIfAborted()
     onProgress('saving', null)

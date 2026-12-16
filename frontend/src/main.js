@@ -4,7 +4,7 @@ import App from './App.vue'
 import LoadState from './LoadState.vue'
 import Modal from './Modal.vue'
 import Pager from './Pager.vue'
-import { session } from './api'
+import { readerEnabled, session } from './api'
 import './styles.css'
 
 const routes = [
@@ -30,6 +30,7 @@ const router = createRouter({
   scrollBehavior: (to, from) => to.path === from.path ? undefined : { top: 0 },
 })
 function sessionRedirect(to) {
+  if (to.path === '/reader' && !readerEnabled) return '/'
   const user = session.account?.user
   if (!user && to.path !== '/login') return { path: '/login', query: { next: to.fullPath } }
   if (user?.mustChangePassword && to.path !== '/password') {

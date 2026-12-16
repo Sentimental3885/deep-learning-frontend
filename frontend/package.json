@@ -5,10 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "predev": "node prepare-reader.mjs",
-    "prepreview": "node prepare-reader.mjs",
+    "dev:reader": "node prepare-reader.mjs && vite --mode reader",
+    "build:all": "npm run build:reader && vite build",
     "build:reader": "node prepare-reader.mjs --build",
-    "build": "npm run build:reader && vite build",
+    "build": "vite build",
     "preview": "vite preview"
   },
   "dependencies": {
