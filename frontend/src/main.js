@@ -10,7 +10,8 @@ import { redirectFor, workspaces } from './roles'
 
 const routes = [
   ...workspaces.slice(0, 3).map(({ path }, role) => ({
-    path, meta: { role }, component: () => import('./views/Workspace.vue'),
+    path, meta: { role },
+    component: role === 0 ? () => import('./views/Schools.vue') : () => import('./views/Workspace.vue'),
   })),
   { path: '/login', component: () => import('./views/Login.vue'), meta: { standalone: true } },
   { path: '/password', component: () => import('./views/Login.vue'), meta: { standalone: true } },
