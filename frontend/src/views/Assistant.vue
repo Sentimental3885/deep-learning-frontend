@@ -6,7 +6,8 @@ import AzhuMascot from '../AzhuMascot.vue'
 import ChatHistory from '../ChatHistory.vue'
 import { get, post, requestId, session } from '../api'
 import { useMascotTips } from '../mascotTips'
-import { markdown, rows, timeLabel, useAction, useLoad } from '../shared'
+import { rows, timeLabel, useAction, useLoad } from '../shared'
+import { chatMarkdown } from '../chatMarkdown'
 const route = useRoute()
 const router = useRouter()
 const active = ref(route.query.chat ?? '')
@@ -160,7 +161,7 @@ async function send() {
           <div class="chat-user prewrap">{{ message.question }}</div>
           <div class="chat-reply">
             <AzhuMascot class="reply-mascot"/>
-            <article v-if="message.answer" class="chat-answer prose" v-html="markdown(message.answer)"/>
+            <article v-if="message.answer" class="chat-answer prose" v-html="chatMarkdown(message.answer)"/>
             <p v-else class="chat-answer muted">{{ message.status === 'PENDING' ? '阿竹正在想…' : '这一条回复生成失败。' }}</p>
           </div>
         </div>
@@ -189,6 +190,7 @@ async function send() {
 .workspace { display:grid; grid-template-columns:clamp(236px,22vw,298px) minmax(0,1fr); gap:18px; height:max(460px,calc(100dvh - var(--top) - 130px)) }
 .chat { width:100%; max-width:none; min-height:0; height:100%; overflow:hidden }
 .chat-thread { min-height:0; max-height:none; overscroll-behavior:contain }
+.chat-answer :deep(.katex-display) { max-width:100%; overflow-x:auto; overflow-y:hidden; padding-block:3px; }
 .chat-turn { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
 .chat-answer { overflow:auto }
 .chat-form { border:0; padding:10px clamp(12px,2vw,26px) 18px }
