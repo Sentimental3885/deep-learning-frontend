@@ -1,4 +1,5 @@
 <script setup>
+import { syncFrameMedia } from '../theme.js'
 import { ref, watch } from 'vue'
 import { session } from '../api'
 const source = ref('')
@@ -30,7 +31,7 @@ watch([()=>session.account?.user?.userId,retry], async ([id],_,cleanup)=>{
 },{immediate:true})
 </script>
 <template>
-  <iframe v-if="source" :src="source" title="外刊学习助手" allow="fullscreen" />
+  <iframe data-themed @load="syncFrameMedia($event.target)" v-if="source" :src="source" title="外刊学习助手" allow="fullscreen" />
   <div v-else class="state" role="status">
     {{ error || '正在打开书架…' }}
     <button v-if="error" class="button" @click="retry++">重新连接</button>

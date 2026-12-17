@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowRight, ArrowUpRight, BookOpen, CalendarDays, CheckSquare, Grid2X2, MessageSquare, Plus, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowUpRight, BookOpen, CalendarDays, CheckSquare, Grid2X2, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import LearningHeatmap from '../LearningHeatmap.vue'
 import WeekButtons from '../WeekButtons.vue'
 import TodoBoard from '../TodoBoard.vue'
@@ -10,28 +10,23 @@ import { get, post, put } from '../api'
 import { assignmentTarget, courseColor, minutesLabel, rows, thisWeek, timeLabel, today, titleOf, useAction, useLoad, weekDays, weekLabel } from '../shared'
 const route = useRoute()
 const router = useRouter()
-const sections = [['calendar', '一周计划', CalendarDays], ['heatmap', '学习热力图', Grid2X2], ['todos', '待办清单', CheckSquare], ['notebooks', '个人笔记', BookOpen], ['forum', '学习论坛', MessageSquare]]
+const sections = [['calendar', '一周计划', CalendarDays], ['heatmap', '学习热力图', Grid2X2], ['todos', '待办清单', CheckSquare], ['notebooks', '个人笔记', BookOpen]]
 const tab = computed(() => sections.some(([key]) => key === route.params.tab) ? route.params.tab : 'calendar')
 const week = ref(thisWeek())
 const page = ref(1)
-const category = ref('')
 const modal = ref('')
 const todos = useTodos(()=>['todos','calendar'].includes(tab.value))
 const scheduled = date => todos.list.value.filter(t=>t.date===date && !t.meta.dismissed)
 const plan = ref({ title: '', date: today(), estimatedMinutes: 60 })
 const capacity = ref({ weekdayMinutes: 120, weekendMinutes: 180 })
 const notebook = ref({ termId: '', offeringId: '' })
-watch([tab, category], () => { page.value = 1 })
-const { data, busy, error, load } = useLoad([tab, week, page, category], () => {
+watch(tab, () => { page.value = 1 })
+const { data, busy, error, load } = useLoad([tab, week, page], () => {
   if (tab.value === 'heatmap' || tab.value === 'todos') return null
   const query = { page: page.value }
   if (tab.value === 'calendar') return get('/learning/calendar', { weekStart: week.value })
-  if (tab.value === 'forum') return get('/forum/posts', { ...query, categoryId: category.value })
   return get('/learning/' + tab.value, query)
 })
-const categories = useLoad(tab, () => tab.value === 'forum' ? get('/forum/categories') : [])
-const postId = computed(() => tab.value === 'forum' ? route.query.post : null)
-const discussion = useLoad(postId, () => postId.value ? get('/forum/posts/' + postId.value) : null)
 const terms = useLoad(modal, async () => {
   if (modal.value !== 'notebook') return []
   const list = rows(await get('/academic/terms'))
@@ -82,10 +77,6 @@ function startPlan() {
     </div>
     <div v-if="tab === 'calendar'" class="split calendar-header"><strong>{{ weekLabel(week) }}</strong><WeekButtons v-model="week"/></div>
 
-    <div v-if="tab === 'forum'" class="toolbar forum-filter">
-      <label for="forum-category">分类</label><select id="forum-category" v-model="category"><option value="">全部</option><option v-for="item in rows(categories.data.value)" :key="item.id" :value="item.id">{{ item.name }}</option></select>
-      <span v-if="categories.error.value" class="error">{{ categories.error.value }} <button class="text-button" @click="categories.load">重试</button></span>
-    </div>
     <p v-if="actionError && !modal" class="error" role="alert">{{ actionError }}</p>
     <LearningHeatmap v-if="tab === 'heatmap'"/>
     <TodoBoard v-else-if="tab==='todos'" :todos="todos"/>
@@ -132,12 +123,6 @@ function startPlan() {
         </div>
         <p v-else class="state">还没有课程笔记本</p>
       </template>
-      <template v-else>
-        <RouterLink v-for="item in rows(data)" :key="item.id" :to="{ query: { post: item.id } }" class="line split question-row">
-          <div><h3>{{ item.title }}</h3><p class="muted">{{ item.categoryName }} · {{ timeLabel(item.createdAt) }}</p></div><ArrowRight :size="18"/>
-        </RouterLink>
-        <p v-if="!rows(data).length" class="state">暂无帖子</p>
-      </template>
       <Pager v-if="tab !== 'calendar'" v-model:page="page" :result="data"/>
     </LoadState>
   </section>
@@ -163,10 +148,5 @@ function startPlan() {
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
       <button class="button primary" :disabled="saving || (modal === 'notebook' && !notebook.offeringId)">保存</button>
     </form>
-  </Modal>
-  <Modal v-if="postId" title="帖子详情" @close="router.replace('/learning/forum')">
-    <LoadState :busy="discussion.busy.value" :error="discussion.error.value" @retry="discussion.load">
-      <h3>{{ discussion.data.value?.title }}</h3><p class="muted">{{ timeLabel(discussion.data.value?.createdAt) }}</p><p class="prewrap">{{ discussion.data.value?.content }}</p>
-    </LoadState>
   </Modal>
 </template>

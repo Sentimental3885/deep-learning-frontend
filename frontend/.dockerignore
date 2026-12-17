@@ -1,4 +1,8 @@
 node_modules
+**/node_modules
+**/.env*
+public/deepblog
+blog/dist
 dist
 reader
 .env*

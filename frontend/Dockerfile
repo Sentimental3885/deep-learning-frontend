@@ -2,6 +2,8 @@ FROM node:24-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
+COPY blog/package*.json ./blog/
+RUN npm ci --prefix blog --ignore-scripts --no-audit --no-fund
 COPY . .
 ARG VITE_STORAGE_HOST
 RUN npm run build

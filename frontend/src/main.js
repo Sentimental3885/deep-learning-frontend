@@ -7,6 +7,7 @@ import Pager from './Pager.vue'
 import { readerEnabled, session } from './api'
 import './styles.css'
 import './staff.css'
+import './theme.css'
 import { redirectFor } from './roles'
 
 const routes = [
@@ -21,6 +22,8 @@ const routes = [
   { path: '/courses/:offeringId', component: () => import('./views/Course.vue') },
   { path: '/courses/:offeringId/assignments/:assignmentId/:panel?', component: () => import('./views/Assignment.vue') },
   { path: '/learning', redirect: '/learning/calendar' },
+  { path: '/learning/forum', redirect: '/forum' },
+  { path: '/forum', component: () => import('./views/Forum.vue') },
   { path: '/learning/:tab', component: () => import('./views/Learning.vue') },
   { path: '/notebooks/:notebookId/:noteId?', component: () => import('./views/Notebook.vue'), meta: { standalone: true } },
   { path: '/library', redirect: '/reader' },

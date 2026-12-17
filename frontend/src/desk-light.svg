@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 60">
+  <defs>
+    <radialGradient id="halo"><stop stop-color="#fffbc0"/><stop offset="1" stop-color="#ffbe40" stop-opacity="0"/></radialGradient>
+    <linearGradient id="light" x2=".6" y2="1"><stop stop-color="#ffe493" stop-opacity=".8"/><stop offset="1" stop-color="#ffd585" stop-opacity=".06"/></linearGradient>
+  </defs>
+  <path d="M18 22L21 49L58 51L29 16Z" fill="url(#light)"/>
+  <ellipse cx="38" cy="48" rx="24" ry="6" fill="url(#halo)" opacity=".55"/>
+  <path d="M12 48L6 26L21 14" stroke="#efbc63" stroke-width="3" fill="none"/>
+  <circle cx="6" cy="26" r="3" fill="#ffdf88"/>
+  <path d="M3 50Q4 45 12 45Q20 45 21 50Z" fill="#ffc458"/>
+  <circle cx="25" cy="21" r="20" fill="url(#halo)"/>
+  <circle cx="25" cy="21" r="4" fill="#fffce3"/>
+  <path d="M16 26C11 13 23 6 33 17Z" fill="#ffbc4f" stroke="#ffe6a1" stroke-width="1.5"/>
+</svg>

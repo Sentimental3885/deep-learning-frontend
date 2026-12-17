@@ -1,8 +1,11 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Bell, BookOpen, CalendarDays, GraduationCap, House, Newspaper, LogOut, PanelLeft, Search } from 'lucide-vue-next'
+import { BookOpen, CalendarDays, House, MessageSquare, Newspaper, PanelLeft, Search } from 'lucide-vue-next'
 import { workspaces } from './roles'
+import AzhuMascot from './AzhuMascot.vue'
+import StudentProfile from './StudentProfile.vue'
+import ThemeSwitch from './ThemeSwitch.vue'
 import AssistantLauncher from './AssistantLauncher.vue'
 import { api, get, put, logout, readerEnabled, session, setAccount, updateAccount } from './api'
 import { assignmentTarget, person, rows, timeLabel, useAction, useLoad } from './shared'
@@ -21,6 +24,16 @@ let pointerInNavigation = false
 let navigationTimer
 const { saving, actionError, run } = useAction()
 const account = computed(() => session.account)
+const profileKey = computed(() => {
+  const u = account.value?.user
+  return 'dl-profile:' + JSON.stringify([!!account.value?.demo,u?.schoolId,u?.userId,u?.stid])
+})
+const profile = ref({})
+watch(profileKey, key => {
+  try { profile.value = JSON.parse(localStorage.getItem(key)) || {} }
+  catch { profile.value = {} }
+}, { immediate:true })
+const displayName = computed(() => profile.value.nickname || person(account.value?.user))
 let unreadVersion = 0
 const { data: notices, busy: loadingNotices, error: noticeError, load: loadNotices } = useLoad(
   () => active.value === 'notices' && [unreadOnly.value, page.value],
@@ -29,13 +42,14 @@ const { data: notices, busy: loadingNotices, error: noticeError, load: loadNotic
     return get('/notifications', { unreadOnly: unreadOnly.value, page: page.value })
   },
 )
-const workspace = computed(() => workspaces[account.value?.user?.role] ?? workspaces[3])
 const student = computed(() => account.value?.user?.role === 3)
+const workspace = computed(() => workspaces[account.value?.user?.role] ?? workspaces[3])
 const nav = [
   { to: '/', label: '学习乐园', icon: House },
   { to: '/courses', label: '我的课程', icon: BookOpen },
   { to: '/learning/calendar', label: '个人学习中心', icon: CalendarDays },
   ...(readerEnabled ? [{ to: '/reader', label: '外刊学习助手', icon: Newspaper }] : []),
+  { to: '/forum', label: '学习论坛', icon: MessageSquare },
 ]
 function current(to) {
   if (to === '/') return route.path === '/'
@@ -122,7 +136,7 @@ watch(() => account.value?.user?.userId, async id => {
 async function countUnread() {
   const version = ++unreadVersion
   const user = account.value?.user
-  if (!user || user.role !== 3 || user.mustChangePassword) {
+  if (!user || !student.value || user.mustChangePassword) {
     unread.value = 0
     return
   }
@@ -170,30 +184,41 @@ function search() {
   if (query.value.trim()) router.push({ path: '/search', query: { q: query.value.trim() } })
 }
 async function leave() {
-  const request = logout()
   active.value = ''
-  await request.catch(() => {})
+  await logout().catch(() => {})
 }
 </script>
 <template>
-  <RouterView v-if="route.meta.standalone"/>
+  <template v-if="route.meta.standalone">
+    <ThemeSwitch v-if="!route.path.startsWith('/notebooks/')" class="standalone-theme"/>
+    <RouterView/>
+  </template>
   <div v-else class="app-shell">
     <header class="topbar">
       <div class="brand-group">
         <button v-if="student" ref="navigationToggle" class="icon-button nav-toggle" type="button" aria-label="导航菜单" aria-controls="app-navigation" :aria-expanded="navigationOpen" @click="toggleNavigation">
           <PanelLeft :size="19" aria-hidden="true"/>
         </button>
-        <RouterLink :to="workspace.path" class="brand" aria-label="Deep Sleep Study"><span class="brand-mark"><GraduationCap :size="21" :stroke-width="1.7" aria-hidden="true"/></span><span class="brand-name">Deep Sleep Study</span></RouterLink>
+        <RouterLink :to="workspace.path" class="brand">
+          <img src="/deep-learning-azhu.png" alt="Deep Learning 首页">
+        </RouterLink>
       </div>
       <div class="top-actions">
         <span v-if="account?.demo" class="demo-label">演示模式</span>
-        <span v-if="!student">{{ workspace.title }} · {{ person(account?.user) }}</span>
+        <span v-if="!student" class="staff-identity">{{ workspace.title }} · {{ person(account?.user) }}</span>
         <form v-if="student" class="searchbox" role="search" @submit.prevent="search">
           <button type="submit" aria-label="搜索"><Search :size="18"/></button>
           <input v-model="query" aria-label="搜索课程或作业" placeholder="搜索课程或作业">
         </form>
-        <button v-if="student" class="button notification" aria-label="通知" :aria-description="unread ? unread + ' 条未读' : undefined" @click="openNotices"><Bell :size="18"/>通知<span v-if="unread" class="unread-dot" aria-hidden="true">{{ unread > 99 ? '99+' : unread }}</span></button>
-        <button class="avatar" :aria-label="person(account?.user) + '的账号菜单'" @click="active = 'account'">{{ person(account?.user).slice(0, 1) }}</button>
+        <ThemeSwitch/>
+        <button v-if="student" class="button notification" aria-label="通知" :aria-description="unread ? unread + ' 条未读' : undefined" @click="openNotices">
+          <AzhuMascot mail class="notification-mascot"/>通知
+          <span v-if="unread" class="unread-dot" aria-hidden="true">{{ unread > 99 ? '99+' : unread }}</span>
+        </button>
+        <button class="avatar" :style="{ backgroundColor: profile.color }" :aria-label="displayName + '的账号菜单'" @click="active = 'account'">
+          <img v-if="profile.avatar" class="profile-avatar-image" :src="profile.avatar" alt="">
+          <span v-else>{{ /^\d+$/.test(displayName) ? '学' : Array.from(displayName)[0] }}</span>
+        </button>
       </div>
     </header>
     <div v-if="student" class="edge-navigation" @pointerenter="enterNavigation" @pointerleave="leaveNavigation">
@@ -207,22 +232,28 @@ async function leave() {
         </nav>
       </aside>
     </div>
-    <main :class="route.path === '/reader' ? 'reading-space' : 'main'"><RouterView :key="route.name ?? route.matched[0]?.path"/></main>
+    <main :class="route.path === '/reader' ? 'reading-space' : route.path === '/forum' ? 'forum-space' : 'main'"><RouterView :key="route.path === '/forum' ? profileKey + route.fullPath : (route.name ?? route.matched[0]?.path)"/></main>
     <AssistantLauncher v-if="student && route.path !== '/ai'" :quiet="Boolean(active) || navigationOpen"/>
-    <Modal v-if="active === 'notices'" title="消息通知" :locked="saving" @close="active = ''">
-      <div class="split"><label class="check"><input v-model="unreadOnly" type="checkbox" :disabled="saving">仅看未读</label><button class="button" :disabled="!unread || saving" @click="markAll">全部标为已读</button></div>
+    <Modal v-if="active === 'notices'" class="notice-mailbox" title="课间信箱" :locked="saving" @close="active = ''">
+      <div class="split mailbox-tools"><label class="check"><input v-model="unreadOnly" type="checkbox" :disabled="saving">仅看未读</label><button class="text-button" :disabled="!unread || saving" @click="markAll">全部标为已读</button></div>
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
       <LoadState :busy="loadingNotices" :error="noticeError" :empty="!rows(notices).length" :message="unreadOnly ? '没有未读通知' : '暂无通知'" @retry="loadNotices">
-        <button v-for="notice in rows(notices)" :key="notice.id" class="notice-row split" :disabled="saving" @click="readNotice(notice)">
-          <span :class="{ 'unread-text': !notice.readAt }">{{ notice.title }}</span><small>{{ timeLabel(notice.createdAt) }}</small>
+        <button v-for="(notice, index) in rows(notices)" :key="notice.id" class="notice-row" :class="{ 'mailbox-note': !notice.readAt && index === rows(notices).findIndex(item => !item.readAt) }" :disabled="saving" @click="readNotice(notice)">
+          <span class="mailbox-dot" :class="{ 'is-unread': !notice.readAt }" aria-hidden="true"></span>
+          <span class="mailbox-message">
+            <strong>{{ notice.title }}</strong>
+            <small>{{ timeLabel(notice.createdAt) }}<span v-if="!notice.readAt" class="sr-only"> · 未读</span></small>
+          </span>
         </button>
       </LoadState>
       <Pager v-if="!loadingNotices && !saving" v-model:page="page" :result="notices"/>
     </Modal>
-    <Modal v-if="active === 'account'" :title="workspace.title + '账号'" @close="active = ''">
+    <StudentProfile v-if="student && active === 'account'" :key="profileKey" :storage-key="profileKey" :profile="profile" :account="account" :term="term"
+      @saved="profile = $event" @close="active = ''" @logout="active = ''; leave()"/>
+    <Modal v-if="!student && active === 'account'" :title="workspace.title + '账号'" @close="active = ''">
       <p>{{ person(account?.user) }} · {{ workspace.title }}</p>
       <RouterLink class="button" to="/password?edit=1">修改密码</RouterLink>
-      <button class="button" @click="leave"><LogOut :size="16"/>退出登录</button>
+      <button class="button" @click="leave">退出登录</button>
     </Modal>
   </div>
 </template>
