@@ -3,17 +3,18 @@ import { nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowUp, ArrowUpRight, History, Plus } from 'lucide-vue-next'
 import AzhuMascot from '../AzhuMascot.vue'
+import ChatHistory from '../ChatHistory.vue'
 import { get, post, requestId, session } from '../api'
 import { useMascotTips } from '../mascotTips'
-import { markdown, rows, timeLabel, useAction, useLoad } from '../shared'
+import { rows, timeLabel, useAction, useLoad } from '../shared'
+import { chatMarkdown } from '../chatMarkdown'
 const route = useRoute()
 const router = useRouter()
 const active = ref(route.query.chat ?? '')
 const input = ref('')
 const messages = ref([])
 const before = ref(null)
-const history = ref([])
-const olderHistory = ref(null)
+const historyPanel = ref()
 const showHistory = ref(false)
 const pendingQuestion = ref('')
 const thread = ref()
@@ -21,7 +22,6 @@ const compose = ref()
 const prompts = useLoad(() => true, () => get('/ai/quick-prompts'), [])
 const loaded = useLoad(active, async () => active.value ? get('/ai/conversations/' + active.value + '/messages') : null)
 const { saving, actionError, run } = useAction()
-const historyAction = useAction()
 const { tip, show: greetAzhu, dismiss: closeTip, hold: holdTip, resume: resumeTip } = useMascotTips([
   { label: '作业没头绪？一起拆步骤', question: '你能帮我把这份作业要求拆成几个可执行的步骤吗？' },
   { label: '想先排个学习计划？', question: '能帮我做一个这周的学习和作业计划吗？' },
@@ -57,17 +57,18 @@ watch(loaded.data, async value => {
   before.value = value?.nextBeforeId ?? null
   await scrollEnd()
 })
-async function loadHistory(append = false) {
-  await historyAction.run(async () => {
-    const result = await get('/ai/conversations', { beforeId: append ? olderHistory.value : undefined })
-    history.value = append ? [...history.value, ...rows(result)] : rows(result)
-    olderHistory.value = result.nextBeforeId
-  })
+function onEnter(event) {
+  if (event.isComposing || event.keyCode === 229 || event.shiftKey) return
+  event.preventDefault()
+  if (!event.repeat && !saving.value && !loaded.busy.value && !loaded.error.value) send()
 }
-function openHistory() {
-  showHistory.value = true
-  loadHistory()
+function resizeInput() {
+  const el = compose.value
+  if (!el) return
+  el.style.height = 'auto'
+  el.style.height = el.scrollHeight + 'px'
 }
+watch(input, resizeInput, { flush: 'post' })
 async function select(id) {
   showHistory.value = false
   if (active.value === String(id ?? '') && !id) {
@@ -120,17 +121,22 @@ async function send() {
       if (error.code === 50302) throw new Error('服务端尚未配置 DeepSeek，暂时无法生成回复。')
       throw error
     } finally {
+      historyPanel.value?.refresh()
       pendingQuestion.value = ''
       await scrollEnd()
     }
   })
+  await nextTick()
+  compose.value?.focus()
 }
 </script>
 <template>
   <div class="page-head split"><h1>AI 学习助手</h1>
-    <div class="toolbar"><button class="button" :disabled="saving" @click="select(null)"><Plus :size="17"/>新对话</button><button class="button" :disabled="saving" @click="openHistory"><History :size="17"/>查看历史聊天记录</button></div>
+    <div class="toolbar"><button class="button history-toggle" :aria-expanded="showHistory" @click="showHistory=!showHistory"><History :size="17"/>历史记录</button><button class="button primary" :disabled="saving" @click="select(null)"><Plus :size="17"/>新对话</button></div>
   </div>
-  <section class="card chat">
+  <div class="workspace">
+    <ChatHistory ref="historyPanel" :class="{ expanded: showHistory }" :active="active" :locked="saving" @select="select" @close="showHistory=false"/>
+    <section class="card chat">
     <div ref="thread" class="chat-thread">
       <div v-if="loaded.busy.value && !messages.length && !pendingQuestion && active" class="state">正在加载对话…</div>
       <LoadState v-else :error="loaded.error.value" @retry="loaded.load">
@@ -147,7 +153,7 @@ async function send() {
           </div>
           <h2>今天想聊点什么？</h2>
           <p v-if="session.account?.demo" class="muted">演示会话使用示例回复。</p>
-          <div class="prompts"><button v-for="prompt in prompts.data.value" :key="prompt" class="button" @click="input = prompt">{{ prompt }} <ArrowUpRight :size="15" aria-hidden="true"/></button></div>
+          <div class="prompts"><button v-for="prompt in prompts.data.value" :key="prompt" class="button" @click="fillQuestion(prompt)">{{ prompt }} <ArrowUpRight :size="15" aria-hidden="true"/></button></div>
           <p v-if="prompts.error.value" class="error">{{ prompts.error.value }} <button class="text-button" @click="prompts.load">重试</button></p>
         </div>
         <button v-if="before" class="button older" :disabled="saving" @click="loadOlder">加载较早的消息</button>
@@ -155,7 +161,7 @@ async function send() {
           <div class="chat-user prewrap">{{ message.question }}</div>
           <div class="chat-reply">
             <AzhuMascot class="reply-mascot"/>
-            <article v-if="message.answer" class="chat-answer prose" v-html="markdown(message.answer)"/>
+            <article v-if="message.answer" class="chat-answer prose" v-html="chatMarkdown(message.answer)"/>
             <p v-else class="chat-answer muted">{{ message.status === 'PENDING' ? '阿竹正在想…' : '这一条回复生成失败。' }}</p>
           </div>
         </div>
@@ -168,16 +174,39 @@ async function send() {
     <form class="chat-form" @submit.prevent="send">
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
       <div class="chat-compose">
-        <textarea ref="compose" v-model="input" :disabled="saving" maxlength="4000" rows="3" aria-label="向助手提问" placeholder="输入你的问题…"/>
-        <button class="button primary" :disabled="saving || !input.trim()" aria-label="发送"><ArrowUp :size="20"/></button>
+        <textarea ref="compose" v-model="input" :disabled="saving" maxlength="4000" rows="1" aria-label="向助手提问" placeholder="问问阿竹…" @keydown.enter="onEnter"/>
+        <div class="composer-tools">
+          <small>Enter 发送 · Shift + Enter 换行</small>
+          <small>{{ input.length }} / 4000</small>
+          <button class="button primary" :disabled="saving || loaded.busy.value || !!loaded.error.value || !input.trim()" aria-label="发送"><ArrowUp :size="19"/></button>
+        </div>
       </div>
-      <small class="muted">{{ input.length }} / 4000</small>
     </form>
-  </section>
-  <Modal v-if="showHistory" title="历史聊天记录" @close="showHistory = false">
-    <LoadState :busy="historyAction.saving.value && !history.length" :error="historyAction.actionError.value" :empty="!history.length" message="暂无历史对话" @retry="loadHistory()">
-      <button v-for="conversation in history" :key="conversation.id" class="notice-row split" @click="select(conversation.id)"><span>{{ conversation.title }}</span><small>{{ timeLabel(conversation.updatedAt) }}</small></button>
-      <button v-if="olderHistory" class="button older" :disabled="historyAction.saving.value" @click="loadHistory(true)">加载更多</button>
-    </LoadState>
-  </Modal>
+    </section>
+  </div>
 </template>
+
+<style scoped>
+.workspace { display:grid; grid-template-columns:clamp(236px,22vw,298px) minmax(0,1fr); gap:18px; height:max(460px,calc(100dvh - var(--top) - 130px)) }
+.chat { width:100%; max-width:none; min-height:0; height:100%; overflow:hidden }
+.chat-thread { min-height:0; max-height:none; overscroll-behavior:contain }
+.chat-answer :deep(.katex-display) { max-width:100%; overflow-x:auto; overflow-y:hidden; padding-block:3px; }
+.chat-turn { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere }
+.chat-answer { overflow:auto }
+.chat-form { border:0; padding:10px clamp(12px,2vw,26px) 18px }
+.chat-compose { display:block; padding:12px 14px 9px; background:white; border-radius:18px; box-shadow:0 3px 14px #1826430a }
+.chat-compose:focus-within { border-color:#87a4df; box-shadow:0 0 0 3px #315bc710 }
+.chat-compose textarea { display:block; resize:none; min-height:40px; max-height:min(160px,22dvh); line-height:1.6; padding:2px; outline:none; box-shadow:none }
+.composer-tools { display:flex; align-items:center; gap:12px; color:#64728a; font-size:14px }
+.composer-tools small:nth-child(2) { margin-left:auto }
+.composer-tools button { border-radius:50%; width:36px; height:36px; min-height:36px; padding:0 }
+.history-toggle { display:none }
+@media(max-width:800px) {
+  .workspace { display:block; position:relative }
+  .history-toggle { display:inline-flex }
+  .page-head { gap:8px; margin-bottom:12px }
+  .page-head h1 { font-size:21px }
+  .toolbar .button { padding:6px 9px; font-size:13px }
+}
+@media(max-width:540px) { .composer-tools small:first-child { display:none } }
+</style>

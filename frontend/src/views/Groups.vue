@@ -62,7 +62,7 @@ async function assign() {
       <tbody><tr v-for="item in groups.data.value" :key="item.id">
         <td>{{ item.name }}</td>
         <td>{{ item.members.map(member => member.name + (member.userId === item.leaderUserId ? '（组长）' : '')).join('、') || '暂无成员' }}</td>
-        <td>{{ item.completedTasks }} / {{ item.totalTasks }}</td>
+        <td><progress v-if="item.totalTasks" :max="item.totalTasks" :value="item.completedTasks" aria-label="任务完成进度"/> {{ item.completedTasks }} / {{ item.totalTasks }}</td>
         <td><button class="text-button" :disabled="saving" @click="select(item.id)">成员与分工</button></td>
       </tr></tbody>
     </table></div>
@@ -76,7 +76,7 @@ async function assign() {
         <button class="button" :disabled="saving">添加成员</button>
       </form>
       <LoadState :busy="tasks.busy.value" :error="tasks.error.value" @retry="tasks.load">
-        <div v-for="task in tasks.data.value" :key="task.id" class="split">
+        <div v-for="task in tasks.data.value" :key="task.id" class="split staff-row">
           <strong>{{ task.title }}</strong>
           <span>{{ group.members.find(m => m.userId === task.assigneeUserId)?.name }} · {{ task.status === 'COMPLETED' ? '已完成' : '待完成' }}</span>
         </div>
@@ -92,5 +92,5 @@ async function assign() {
   </LoadState>
 </template>
 <style scoped>
-.group-panel { display:grid; gap:16px; padding:20px; background:white; border-left:4px solid var(--blue); margin-top:20px }
+.group-panel { display:grid; gap:16px; padding:20px; background:var(--surface); border-radius:12px; border-left:4px solid var(--blue); margin-top:20px }
 </style>

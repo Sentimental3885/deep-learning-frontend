@@ -9,7 +9,7 @@ onMounted(() => dialog.value.showModal())
 <template>
   <dialog ref="dialog" class="modal" :aria-label="title" @cancel.prevent="!locked && emit('close')" @click.self="!locked && emit('close')">
     <div class="modal-body">
-      <div class="split"><h2>{{ title }}</h2><button class="icon-button" aria-label="关闭" :disabled="locked" @click="emit('close')"><X :size="20"/></button></div>
+      <div class="split modal-head"><h2>{{ title }}</h2><button class="icon-button" aria-label="关闭" :disabled="locked" @click="emit('close')"><X :size="20"/></button></div>
       <slot />
     </div>
   </dialog>

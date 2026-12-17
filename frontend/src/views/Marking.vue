@@ -20,6 +20,7 @@ function owner(item) {
   return names.data.value.get(key) ?? '编号 ' + key
 }
 const list = useLoad(() => path, () => options(path), [])
+const search = ref('')
 const filter = ref('')
 const records = computed(() => {
   const submitted = new Set(list.data.value.map(item => grouped ? item.groupId : item.submitterUserId))
@@ -29,9 +30,13 @@ const records = computed(() => {
   }
   return [...list.data.value, ...missing]
 })
-const filtered = computed(() => filter.value ? records.value.filter(item => item.gradeStatus === filter.value) : records.value)
+const matched = computed(() => {
+  const keyword = search.value.trim().toLowerCase()
+  return keyword ? records.value.filter(item => owner(item).toLowerCase().includes(keyword)) : records.value
+})
+const filtered = computed(() => filter.value ? matched.value.filter(item => item.gradeStatus === filter.value) : matched.value)
 const visible = computed(() => filtered.value.slice((page.value - 1) * 20, page.value * 20))
-watch(filter, () => { page.value = 1 })
+watch([filter, search], () => { page.value = 1 })
 watch(() => filtered.value.length, count => {
   page.value = Math.max(1, Math.min(page.value, Math.ceil(count / 20)))
 })
@@ -80,39 +85,54 @@ async function publish() {
   <LoadState :busy="list.busy.value || names.busy.value" :error="list.error.value || names.error.value"
     @retry="names.error.value ? names.load() : list.load()">
     <div class="toolbar grade-filters">
-      <button class="button" :class="{ primary: !filter }" @click="filter = ''">全部 {{ records.length }}</button>
-      <button v-for="(label,key) in states" :key="key" class="button" :class="{ primary: filter === key }" @click="filter = key">
-        {{ label }} {{ records.filter(item => item.gradeStatus === key).length }}
+      <input type="search" v-model="search" :placeholder="grouped ? '搜索小组' : '搜索姓名或学号'" aria-label="筛选提交人">
+      <button class="button" :aria-pressed="!filter" @click="filter = ''">全部 {{ matched.length }}</button>
+      <button v-for="(label,key) in states" :key="key" class="button" :aria-pressed="filter === key" @click="filter = key">
+        {{ label }} {{ matched.filter(item => item.gradeStatus === key).length }}
       </button>
     </div>
     <p v-if="!visible.length" class="state">暂无匹配记录</p>
-    <div v-else class="staff-table"><table>
+    <div v-else class="staff-table record-table"><table>
       <thead><tr><th>{{ grouped ? '小组' : '学生' }}</th><th>提交时间</th><th>评分状态</th><th>操作</th></tr></thead>
       <tbody><tr v-for="item in visible" :key="item.id ?? 'missing-' + item.submitterUserId">
-        <td>{{ owner(item) }}</td><td>{{ item.id ? timeLabel(item.submittedAt) : '—' }}</td>
-        <td>{{ states[item.gradeStatus] }} {{ item.grade?.score }}</td>
+        <td>{{ owner(item) }}</td><td data-label="提交时间">{{ item.id ? timeLabel(item.submittedAt) : '—' }}</td>
+        <td data-label="评分状态"><span class="status-tag" :data-state="item.gradeStatus">{{ states[item.gradeStatus] }}</span> {{ item.grade?.score }}</td>
         <td><button v-if="item.id" class="text-button" :disabled="saving" @click="open(item)">查看提交</button></td>
       </tr></tbody>
     </table></div>
     <Pager v-model:page="page" :result="{ total:filtered.length, size:20 }"/>
   </LoadState>
-  <Modal v-if="submission" :title="owner(submission)" :locked="saving" @close="close">
-    <p v-if="submission.description" class="prewrap">{{ submission.description }}</p>
-    <AttachmentList :files="submission.attachments" context="SUBMISSION" :record-id="submission.id"/>
-    <details v-if="assignment.gradingInstructions"><summary>评分说明</summary><p class="prewrap">{{ assignment.gradingInstructions }}</p></details>
-    <form class="form" @submit.prevent="save">
-      <label>得分（满分 {{ assignment.maxScore }}）<input v-model.number="grade.score" type="number" required min="0" :max="assignment.maxScore" step="0.01" :disabled="published || saving"></label>
-      <label>评语<textarea v-model="grade.comment" rows="5" maxlength="8000" :disabled="published || saving"/></label>
-      <p v-if="actionError" class="error">{{ actionError }}</p>
-      <p v-if="published" class="good">评分已发布</p>
-      <div v-else class="split">
-        <button class="button" :disabled="saving">保存评分草稿</button>
-        <span v-if="notice && !dirty" role="status" class="good">{{ notice }}</span>
-        <button type="button" class="button primary" :disabled="saving || dirty || submission.gradeStatus !== 'DRAFT'" @click="publish">发布评分</button>
-      </div>
-    </form>
+  <Modal class="review-dialog" v-if="submission" :title="owner(submission)" :locked="saving" @close="close">
+    <div class="review-grid">
+      <section class="review-work">
+        <h3>提交内容</h3>
+        <small>{{ timeLabel(submission.submittedAt) }}</small>
+        <p v-if="submission.description" class="prewrap">{{ submission.description }}</p>
+        <AttachmentList :files="submission.attachments" context="SUBMISSION" :record-id="submission.id"/>
+        <details v-if="assignment.gradingInstructions"><summary>评分说明</summary><p class="prewrap">{{ assignment.gradingInstructions }}</p></details>
+      </section>
+      <form class="form" @submit.prevent="save">
+        <h3>作业评分</h3>
+        <label>得分（满分 {{ assignment.maxScore }}）<input v-model.number="grade.score" type="number" required min="0" :max="assignment.maxScore" step="0.01" :disabled="published || saving"></label>
+        <label>评语<textarea v-model="grade.comment" rows="5" maxlength="8000" :disabled="published || saving"/></label>
+        <p v-if="actionError" class="error">{{ actionError }}</p>
+        <p v-if="published" class="good">评分已发布</p>
+        <div v-else class="split">
+          <button class="button" :disabled="saving">保存评分草稿</button>
+          <span v-if="notice && !dirty" role="status" class="good">{{ notice }}</span>
+          <button type="button" class="button primary" :disabled="saving || dirty || submission.gradeStatus !== 'DRAFT'" @click="publish">发布评分</button>
+        </div>
+      </form>
+    </div>
   </Modal>
 </template>
 <style scoped>
-.grade-filters { margin-top: 16px }
+.grade-filters { margin-top:16px; gap:6px }
+.grade-filters input { flex:1; min-width:150px }
+.grade-filters [aria-pressed=true] { color:var(--selected-text); background:var(--nav); border-color:var(--nav) }
+.review-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(300px,40%); gap:24px }
+.review-work { display:grid; gap:14px; align-content:start; overflow:auto; max-height:65vh; background:var(--canvas); padding:20px; border-radius:12px }
+.review-work p { line-height:1.9 }
+.review-grid .form { align-content:start; min-width:0 }
+@media(max-width:760px) { .review-grid { grid-template-columns:100% } .review-work { max-height:40vh } }
 </style>

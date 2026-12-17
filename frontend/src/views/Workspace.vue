@@ -1,9 +1,11 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, ClipboardList, MessageCircle, FileText } from 'lucide-vue-next'
+import { ArrowUpRight, CalendarDays, KeyRound, Users, BookOpen, ClipboardList, MessageCircle, FileText } from 'lucide-vue-next'
 import { get, put } from '../api'
-import { rows, teachersOf, timeLabel, useAction, useLoad } from '../shared'
+import StaffNav from '../StaffNav.vue'
+import AzhuMascot from '../AzhuMascot.vue'
+import { courseColor, rows, teachersOf, timeLabel, useAction, useLoad } from '../shared'
 import OfferingTools from './OfferingTools.vue'
 import TeachingContent from './TeachingContent.vue'
 import Coursework from './Coursework.vue'
@@ -58,42 +60,46 @@ watch(id, () => {
 </script>
 <template>
   <div v-if="!id" class="page-head split">
-    <h1>教学工作台</h1>
-    <select v-model="termId" aria-label="学期">
-      <option v-for="term in terms.data.value" :key="term.id" :value="term.id">{{ term.name }}</option>
-    </select>
+    <div class="staff-title"><AzhuMascot full/><h1>教学工作台</h1></div>
+    <label class="term-control"><CalendarDays :size="18"/>学期
+      <select v-model="termId" aria-label="学期">
+        <option v-if="!terms.data.value.length" disabled value="">暂无学期</option>
+        <option v-for="term in terms.data.value" :key="term.id" :value="term.id">{{ term.name }}</option>
+      </select>
+    </label>
   </div>
   <RouterLink v-else class="back" :to="{ path:'/teacher', query:{ term:route.query.term } }">← 返回授课课程</RouterLink>
   <LoadState :busy="terms.busy.value || list.busy.value" :error="terms.error.value || list.error.value"
     :empty="!id && !rows(list.data.value).length" message="本学期暂无授课课程" @retry="terms.error.value ? terms.load() : list.load()">
     <template v-if="!id">
-      <div class="staff-table"><table>
-        <thead><tr><th>授课课程</th><th>授课教师</th><th>教学事务</th></tr></thead>
-        <tbody><tr v-for="item in rows(list.data.value)" :key="item.id">
-          <td><RouterLink :to="link(item,'assignments')">{{ item.courseName }}</RouterLink></td>
-          <td>{{ teachersOf(item) }}</td>
-          <td><div class="toolbar">
-            <RouterLink v-for="[key,label] in sections.slice(0,3)" :key="key" class="text-button" :to="link(item,key)">{{ label }}</RouterLink>
-          </div></td>
-        </tr></tbody>
-      </table></div>
+      <h2 class="course-count">我的授课课程 <small>共 {{ list.data.value.total ?? rows(list.data.value).length }} 门</small></h2>
+      <div class="teaching-grid">
+        <article v-for="item in rows(list.data.value)" :key="item.id" class="teaching-book" :class="courseColor(item.id)">
+          <RouterLink class="book-cover" :to="link(item,'assignments')">
+            <span class="split"><BookOpen :size="24"/><ArrowUpRight :size="20"/></span>
+            <h3>{{ item.courseName }}</h3>
+            <p>{{ teachersOf(item) }}</p>
+          </RouterLink>
+          <nav :aria-label="item.courseName">
+            <RouterLink v-for="[key,label,icon] in sections.slice(0,3)" :key="key" :to="link(item,key)">
+              <component :is="icon" :size="16"/>{{ label }}
+            </RouterLink>
+          </nav>
+        </article>
+      </div>
       <Pager v-model:page="page" :result="list.data.value"/>
     </template>
     <template v-else-if="list.data.value">
-      <div class="page-head split">
+      <div class="page-head split course-head">
         <div><h1>{{ list.data.value.courseName }}</h1><small>{{ list.data.value.termName }} · {{ teachersOf(list.data.value) }}</small></div>
         <div class="toolbar">
-          <button class="button" @click="openCode">课程码</button>
-          <button class="button" @click="tool='schedule'">排课</button>
-          <button class="button" @click="tool='enrollments'">选课名单</button>
+          <button class="button" @click="openCode"><KeyRound :size="16"/>课程码</button>
+          <button class="button" @click="tool='schedule'"><CalendarDays :size="16"/>排课</button>
+          <button class="button" @click="tool='enrollments'"><Users :size="16"/>选课名单</button>
         </div>
       </div>
       <div class="staff-layout">
-        <nav class="staff-nav" aria-label="课程管理">
-          <RouterLink v-for="[key,label,icon] in sections" :key="key" :to="link(list.data.value,key)" :class="{chosen:section[0]===key}">
-            <component :is="icon" :size="18"/>{{ label }}
-          </RouterLink>
-        </nav>
+        <StaffNav title="课程管理" :sections="sections" :active="section[0]" :link="key => link(list.data.value, key)"/>
         <section class="staff-content">
           <Coursework v-if="section[0]==='assignments'" :key="base" :base="base"/>
           <TeachingContent v-else :key="base+section[0]" :base="base" :kind="section[0]" :title="section[1]"/>

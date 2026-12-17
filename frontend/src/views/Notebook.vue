@@ -1,4 +1,5 @@
 <script setup>
+import ThemeSwitch from '../ThemeSwitch.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, BookOpen, ListTree, Plus, Save, Star } from 'lucide-vue-next'
@@ -99,7 +100,7 @@ function jump(row) {
   <div class="notebook-editor">
     <header class="notebook-top split">
       <div class="toolbar"><RouterLink to="/learning/notebooks" class="button"><ArrowLeft :size="17"/>返回笔记本</RouterLink><span class="toolbar"><BookOpen :size="19"/>{{ books.data.value?.courseName ?? '课程笔记本' }}</span></div>
-      <button class="button primary" :disabled="!dirty || saving" @click="save"><Save :size="17"/>保存笔记</button>
+      <div class="toolbar"><ThemeSwitch/><button class="button primary" :disabled="!dirty || saving" @click="save"><Save :size="17"/>保存笔记</button></div>
     </header>
     <div class="notebook-workspace">
       <aside class="note-sidebar">

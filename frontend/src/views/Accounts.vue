@@ -1,4 +1,5 @@
 <script setup>
+import { Upload, UserPlus } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { get, patch, post } from '../api'
 import { rows, useAction, useLoad } from '../shared'
@@ -87,8 +88,8 @@ async function save() {
   <div class="page-head split">
     <h1>师生账号</h1>
     <div class="toolbar">
-      <button class="button" @click="open('import')">批量导入</button>
-      <button class="button primary" @click="open('create')">新建账号</button>
+      <button class="button" @click="open('import')"><Upload :size="16"/>批量导入</button>
+      <button class="button primary" @click="open('create')"><UserPlus :size="16"/>新建账号</button>
     </div>
   </div>
   <form class="staff-actions" @submit.prevent="keyword = search.trim()">
@@ -99,14 +100,14 @@ async function save() {
   </form>
   <p v-if="notice" role="status" class="good">{{ notice }}</p>
   <LoadState :busy="list.busy.value || classes.busy.value" :error="list.error.value || classes.error.value" :empty="!rows(list.data.value).length" message="暂无匹配账号" @retry="classes.error.value ? classes.load() : list.load()">
-    <div class="staff-table">
+    <div class="staff-table record-table">
       <table>
         <thead><tr><th>姓名</th><th>学工号</th><th v-if="role === 3">班级</th><th>状态</th><th>操作</th></tr></thead>
         <tbody><tr v-for="item in rows(list.data.value)" :key="item.userId">
-          <td>{{ item.name }}</td><td>{{ item.stid }}</td><td v-if="role === 3">{{ classNames.get(item.clazzId) ?? '—' }}</td>
-          <td :class="item.status ? 'muted' : 'good'">{{ item.status ? '已禁用' : '正常' }}</td>
+          <td>{{ item.name }}</td><td data-label="学工号">{{ item.stid }}</td><td v-if="role === 3" data-label="班级">{{ classNames.get(item.clazzId) ?? '—' }}</td>
+          <td data-label="状态"><span class="status-tag" :data-state="item.status ? 'DISABLED' : 'ACTIVE'">{{ item.status ? '已禁用' : '正常' }}</span></td>
           <td><button class="text-button" @click="open('reset', item)">重置密码</button>
-            <button class="text-button" @click="open('status', item)">{{ item.status ? '启用' : '禁用' }}</button></td>
+            <button class="text-button" :class="{ danger: !item.status }" @click="open('status', item)">{{ item.status ? '启用' : '禁用' }}</button></td>
         </tr></tbody>
       </table>
     </div>
@@ -126,7 +127,8 @@ async function save() {
       </template>
       <template v-if="dialog === 'import'">
         <p>选择含 1–100 条记录的 JSON 数组，字段为 stid、name、role、clazzId、temporaryPassword。教师用 2，班级填 null。学生用 3，填写班级编号。</p>
-        <input type="file" accept=".json" aria-label="导入账号文件" :disabled="saving" @change="preview">
+        <input class="import-file" type="file" accept=".json" aria-label="导入账号文件" :disabled="saving" @change="preview">
+        <strong v-if="batch.length">导入预览 · {{ batch.length }} 人</strong>
         <div v-if="batch.length" class="staff-options">
           <p v-for="item in batch" :key="item.stid">{{ item.name }} · {{ item.stid }} · {{ item.role === 2 ? '教师' : classNames.get(item.clazzId) }}</p>
         </div>
@@ -134,7 +136,7 @@ async function save() {
       <p v-else-if="dialog === 'status'">确认{{ account.status ? '启用' : '禁用' }}该账号？</p>
       <label v-else>临时密码<input v-model="draft.temporaryPassword" required type="password" autocomplete="new-password" minlength="12" maxlength="72" placeholder="至少 12 个字符"></label>
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
-      <button class="button primary" :disabled="saving || (dialog === 'import' && !batch.length)">{{ saving ? '处理中…' : dialog === 'import' ? '确认导入 ' + batch.length + ' 人' : '确认' }}</button>
+      <button class="button primary" :class="{ danger: dialog === 'status' && !account?.status }" :disabled="saving || (dialog === 'import' && !batch.length)">{{ saving ? '处理中…' : dialog === 'import' ? '确认导入 ' + batch.length + ' 人' : '确认' }}</button>
     </form>
   </Modal>
 </template>
