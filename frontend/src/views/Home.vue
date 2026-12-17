@@ -1,6 +1,8 @@
 <script setup>
-import { computed, nextTick, ref } from 'vue'
-import { ArrowRight, CalendarDays, ChevronDown, ChevronRight, ClipboardCheck, Clock3, ListChecks, SquarePen } from 'lucide-vue-next'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { ArrowRight, CalendarDays, ChevronDown } from 'lucide-vue-next'
+import PrintedStat from '../PrintedStat.vue'
+import AzhuMascot from '../AzhuMascot.vue'
 import CalendarDatePicker from '../CalendarDatePicker.vue'
 import HomeDayTasks from '../HomeDayTasks.vue'
 import WeekButtons from '../WeekButtons.vue'
@@ -22,6 +24,12 @@ const { data: calendarDays, busy: calendarBusy, error: calendarError, load: load
   return result?.days ?? []
 }, [])
 const viewingHomeWeek = computed(() => week.value === homeWeek)
+const { data: overdueDays } = useLoad(week, async () => {
+  const weekStart = week.value
+  const calendar = rows(await get('/learning/calendar', { weekStart }))
+  return { weekStart, dates: calendar.filter(day => rows(day.assignmentDeadlines)
+    .some(task => task.submissionStatus === 'NOT_SUBMITTED')).map(day => day.date) }
+})
 const loadingDates = computed(() => viewingHomeWeek.value ? busy.value : calendarBusy.value)
 const {list:dayTodos, pending, due, busy:dayTodosBusy,error:dayTodosError,load:loadDayTodos,
   saving,actionError,toggle:changeTodo,remind}=useTodos()
@@ -33,11 +41,38 @@ const days = computed(() => {
     ...day,
   }))
 })
+const dayPreview = ref(null)
+const previewDay = computed(() => days.value.find(day => day.date === dayPreview.value?.date))
+const previewAssignments = computed(() => upcoming.value.filter(({ timestamp }) =>
+  Number.isFinite(timestamp) && dayKey(new Date(timestamp)) === previewDay.value?.date))
+function hideDayPreview() {
+  dayPreview.value = null
+}
+function showDayPreview(event, date) {
+  if (event.type === 'pointerenter' && event.pointerType !== 'mouse') return
+  const rect = event.currentTarget.getBoundingClientRect()
+  const width = Math.min(280, window.innerWidth - 24)
+  const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12))
+  const above = window.innerHeight - rect.bottom < 230 && rect.top >= 230
+  dayPreview.value = { date, style: {
+    width: width + 'px',
+    left: left + 'px',
+    ...(above ? { bottom: window.innerHeight - rect.top + 8 + 'px' } : { top: rect.bottom + 8 + 'px' }),
+  } }
+}
+onMounted(() => {
+  window.addEventListener('scroll', hideDayPreview, true)
+  window.addEventListener('resize', hideDayPreview)
+})
+onUnmounted(() => {
+  window.removeEventListener('scroll', hideDayPreview, true)
+  window.removeEventListener('resize', hideDayPreview)
+})
 const counts = [
-  ['待提交', 'pendingSubmission', SquarePen, 'sky'],
-  ['临近截止', 'nearDeadline', Clock3, 'sand'],
-  ['已评分', 'graded', ClipboardCheck, 'sage'],
-  ['个人待办', 'incompleteTodo', ListChecks, 'lilac'],
+  ['待提交', 'pendingSubmission'],
+  ['临近截止', 'nearDeadline'],
+  ['已评分', 'graded'],
+  ['个人待办', 'incompleteTodo'],
 ]
 const activeStat = ref('')
 const statLabel = computed(() => counts.find(([, key]) => key === activeStat.value)?.[0])
@@ -48,6 +83,11 @@ const detailItems = computed(() => activeStat.value === 'incompleteTodo'
 const currentDate = today()
 const pickerAnchor = computed(() => selectedDate.value || (viewingHomeWeek.value ? currentDate : week.value))
 const tomorrow = shiftDay(currentDate, 1)
+function dayStatus(day) {
+  if (day.date === tomorrow && Number(day.deadlineCount ?? day.count) > 0) return 'due-tomorrow'
+  if (day.date < currentDate && overdueDays.value?.weekStart === week.value && overdueDays.value.dates.includes(day.date)) return 'past-due'
+  return ''
+}
 const hasDeadlines = computed(() => Number(data.value?.counts?.nearDeadline) > 0)
 const visibleTodos = computed(() => (dayTodosBusy.value || dayTodosError.value ? data.value?.todos || [] : dayTodos.value).slice(0,10))
 const completedTodos = computed(() => visibleTodos.value.filter(todo => todo.completed).length)
@@ -155,7 +195,7 @@ const target = task => assignmentTarget(task, task.type === 'GROUP' ? 'tasks' : 
   </section>
   <p v-if="dayTodosError" class="error">待办提醒读取失败。<button class="text-button" @click="loadDayTodos">重试</button></p>
   <p v-if="actionError && (!todoErrorSource || todoErrorSource==='reminder')" class="error">{{ actionError }}</p>
-  <section class="card week-card" aria-labelledby="week-title">
+  <section class="card week-card home-list ruled-list" aria-labelledby="week-title">
     <div class="page-head split">
       <h1 id="week-title">本周课业</h1>
       <div class="toolbar">
@@ -168,12 +208,15 @@ const target = task => assignmentTarget(task, task.type === 'GROUP' ? 'tasks' : 
     <div class="week-calendar" :class="weekDirection">
       <div :key="week" class="week-strip" :aria-busy="loadingDates">
         <button v-for="day in days" :id="'home-day-' + day.date" :key="day.date" class="week-day" type="button"
-          :class="{ today: day.date === currentDate }" :aria-current="day.date === currentDate ? 'date' : undefined"
+          :class="[{ today: day.date === currentDate }, dayStatus(day)]" :aria-current="day.date === currentDate ? 'date' : undefined"
           :aria-expanded="day.date === selectedDate" :aria-controls="selectedDate ? 'home-day-tasks' : undefined"
           :aria-label="day.date + ' ' + day.weekday + ((day.deadlineCount ?? day.count) ? '，' + (day.deadlineCount ?? day.count) + ' 项截止' : '')"
-          @click="selectDate(day.date)">
+          @pointerenter="showDayPreview($event, day.date)" @pointerleave="hideDayPreview"
+          @keydown.esc="hideDayPreview"
+          @click="hideDayPreview(); selectDate(day.date)">
           <span>{{ day.weekday }}</span><time :datetime="day.date">{{ day.date.slice(-2) }}</time>
-          <small v-if="day.deadlineCount ?? day.count">{{ day.deadlineCount ?? day.count }} 项截止</small>
+          <small v-if="dayStatus(day) === 'past-due'">逾期未交</small>
+          <small v-else-if="day.deadlineCount ?? day.count">{{ day.deadlineCount ?? day.count }} 项截止</small>
         </button>
       </div>
       <div v-if="loadingDates" class="week-loading" role="status">
@@ -188,13 +231,38 @@ const target = task => assignmentTarget(task, task.type === 'GROUP' ? 'tasks' : 
       :todos="dayTodos" :todos-busy="dayTodosBusy" :todos-error="dayTodosError" :saving="saving" :action-error="todoErrorSource === 'day' ? actionError : ''"
       @close="closeDay" @toggle="toggle($event, 'day')" @retry-todos="loadDayTodos"/>
   </section>
+  <Teleport to="body">
+    <Transition name="day-preview">
+      <div v-if="previewDay && !pickerOpen" class="day-preview-glass" :style="dayPreview.style" aria-hidden="true">
+        <strong>{{ Number(previewDay.date.slice(5, 7)) }} 月 {{ Number(previewDay.date.slice(8)) }} 日 · {{ previewDay.weekday }}</strong>
+        <p v-if="loadingDates">正在加载截止信息…</p>
+        <p v-else-if="viewingHomeWeek ? error : calendarError">截止信息暂不可用</p>
+        <template v-else>
+          <p>{{ (previewDay.deadlineCount ?? previewDay.count) ? (previewDay.deadlineCount ?? previewDay.count) + ' 项作业截止' : '当天暂无作业截止' }}</p>
+          <ul v-if="previewAssignments.length">
+            <li v-for="{ task } in previewAssignments.slice(0, 3)" :key="task.assignmentId ?? task.id">{{ titleOf(task) }}</li>
+          </ul>
+        </template>
+        <small>点击查看当天作业和待办</small>
+      </div>
+    </Transition>
+  </Teleport>
   <CalendarDatePicker v-if="pickerOpen" :anchor="pickerAnchor" :selected="selectedDate" @pick="selectDate" @close="closePicker"/>
   <LoadState :busy="busy" :error="error" @retry="load">
     <div class="columns home-columns">
-      <section class="card padded home-list deadlines" :class="{ 'has-deadlines': hasDeadlines }">
-        <h2 class="section-head">临近截止</h2>
+      <section class="card padded home-list ruled-list deadlines" :class="{ 'has-deadlines': hasDeadlines }">
+        <header class="section-head deadline-heading">
+          <div>
+            <h2>临近截止</h2>
+            <p v-if="upcoming.length" class="muted">
+              {{ upcoming.filter(item => item.timing === 'today').length }} 项今天截止 · {{ upcoming.filter(item => item.timing === 'tomorrow').length }} 项明天截止
+            </p>
+          </div>
+          <AzhuMascot timer class="deadline-mascot"/>
+        </header>
         <p v-if="!upcoming.length" class="state">近期没有待交作业</p>
-        <div v-for="{ task, timing } in upcoming" :key="task.offeringId + ':' + (task.assignmentId ?? task.id)" class="line split">
+        <div v-for="({ task, timing }, index) in upcoming" :key="task.offeringId + ':' + (task.assignmentId ?? task.id)" class="line split deadline-entry">
+          <span class="deadline-number" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>
           <div>
             <h3>{{ titleOf(task) }}</h3>
             <p class="muted task-meta">
@@ -241,17 +309,25 @@ const target = task => assignmentTarget(task, task.type === 'GROUP' ? 'tasks' : 
       </section>
     </div>
     <section class="stats" aria-label="学习统计">
-      <button v-for="[label, key, icon, color] in counts" :key="key" type="button" class="card stat"
-        :class="key === 'nearDeadline' ? (hasDeadlines ? 'stat-deadlines' : 'stat-neutral') : color" aria-haspopup="dialog" @click="openStat(key)">
-        <div class="stat-icon"><component :is="icon" :size="19" aria-hidden="true"/></div>
-        <div class="stat-value"><span>{{ label }}</span><strong>{{ key==='incompleteTodo' && !dayTodosBusy && !dayTodosError ? pending.length : data.counts?.[key] ?? 0 }}</strong></div>
-        <ChevronRight class="stat-chevron" :size="17" aria-hidden="true"/>
-      </button>
+      <PrintedStat v-for="[label, key] in counts" :key="key" :label="label" :kind="key"
+        :count="key==='incompleteTodo' && !dayTodosBusy && !dayTodosError ? pending.length : data.counts?.[key] ?? 0"
+        @click="openStat(key)"/>
     </section>
-    <section class="card padded home-list">
-      <h2 class="section-head">最近反馈</h2>
+    <section class="card padded home-list ruled-list feedback-list">
+      <header class="section-head deadline-heading">
+        <h2>最近反馈</h2>
+        <svg class="deadline-stamp" viewBox="0 0 56 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4">
+          <path d="M14 5h30v43H14z" stroke="currentColor" fill="#fffdf8"/>
+          <path d="M20 13h17M20 20h17M20 27h10" stroke="currentColor"/>
+          <g transform="rotate(-12 36 39)" stroke="#d74532">
+            <rect x="24" y="29" width="24" height="19" rx="2" fill="#fbe3d9"/>
+            <path d="m29 38 5 4 9-9"/>
+          </g>
+        </svg>
+      </header>
       <p v-if="!data.recentFeedback?.length" class="muted">暂无已发布的评分</p>
-      <div v-for="feedback in data.recentFeedback" :key="feedback.submissionId ?? feedback.assignmentId" class="line split">
+      <div v-for="(feedback, index) in data.recentFeedback" :key="feedback.submissionId ?? feedback.assignmentId" class="line split deadline-entry">
+        <span class="deadline-number" aria-hidden="true">{{ String(index + 1).padStart(2, '0') }}</span>
         <h3>{{ titleOf(feedback) }}</h3>
         <div class="toolbar"><span class="score"><strong>{{ feedback.score }}</strong> / {{ feedback.maxScore }}</span><RouterLink class="button" :to="assignmentTarget(feedback, 'feedback')">查看评语</RouterLink></div>
       </div>

@@ -37,8 +37,19 @@ const days = computed(() => weekDays(week.value).map((day, index) => {
 }))
 const periods = computed(() => Math.max(10, ...days.value.flatMap(day => day.slots.map(slot => slot.endSection || 0))))
 const termQuery = computed(() => ({ term: String(termId.value) }))
-function selectTerm(event) {
-  router.replace({ path: route.path, query: { ...route.query, term: event.target.value } })
+const termMenu = ref(false)
+const termTrigger = ref()
+const selectedTerm = computed(() => terms.data.value.find(term => term.id === termId.value))
+function closeTermMenu(restoreFocus = false) {
+  termMenu.value = false
+  if (restoreFocus) termTrigger.value?.focus()
+}
+function selectTerm(id) {
+  closeTermMenu(true)
+  router.replace({ path: route.path, query: { ...route.query, term: String(id) } })
+}
+function leaveTermPicker(event) {
+  if (!event.currentTarget.contains(event.relatedTarget)) closeTermMenu()
 }
 async function join() {
   const success = await run(async () => {
@@ -60,11 +71,20 @@ async function join() {
   <h1 v-if="schedule">课程表</h1>
   <div class="page-head split course-toolbar">
     <div class="toolbar">
-      <label class="sr-only" for="term">选择学期</label>
-      <select id="term" class="term-select" :value="termId" :disabled="terms.busy.value" @change="selectTerm">
-        <option v-if="!terms.data.value.length" value="">暂无学期</option>
-        <option v-for="term in terms.data.value" :key="term.id" :value="term.id">{{ term.name }}</option>
-      </select>
+      <div class="term-picker" @focusout="leaveTermPicker" @keydown.esc.stop="closeTermMenu(true)">
+        <button ref="termTrigger" type="button" class="term-trigger" :aria-expanded="termMenu"
+          aria-controls="term-options" :aria-label="'选择学期，' + (selectedTerm?.name ?? '暂无学期')"
+          :disabled="terms.busy.value || !terms.data.value.length" @click="termMenu = !termMenu">
+          {{ selectedTerm?.name ?? (terms.busy.value ? '正在读取学期…' : '暂无学期') }}
+          <span class="term-chevron" aria-hidden="true"></span>
+        </button>
+        <div v-show="termMenu" id="term-options" class="term-options" role="group" aria-label="学期选项">
+          <button v-for="term in terms.data.value" :key="term.id" type="button"
+            :aria-current="term.id === termId ? 'true' : undefined" @click="selectTerm(term.id)">
+            {{ term.name }}<span v-if="term.id === termId" aria-hidden="true">✓</span>
+          </button>
+        </div>
+      </div>
     </div>
     <div v-if="schedule" class="toolbar"><span class="muted">{{ weekLabel(week) }}</span><WeekButtons v-model="week"/></div>
     <div v-else class="toolbar">

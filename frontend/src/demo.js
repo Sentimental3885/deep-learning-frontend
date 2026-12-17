@@ -299,8 +299,15 @@ function respond(path, method, body, query) {
     }
   }
   if (area === 'forum') {
-    if (a === 'categories') return [{ id: 1, name: '课程交流' }]
-    const posts = [{ id: 1, title: 'Web 课设展示准备', content: '建议提前准备演示用的学生和教师账号，以及典型业务数据。', categoryId: 1, categoryName: '课程交流', createdAt: now() }]
+    const categories = [{ id: 1, name: '课程交流' }, { id: 2, name: '技术' }, { id: 3, name: '生活' }]
+    if (a === 'categories') return categories
+    const posts = state.posts ??= [{ id: 1, authorUserId: 1, title: 'Web 课设展示准备', content: '建议提前准备演示用的学生和教师账号，以及典型业务数据。', categoryId: 1, categoryName: '课程交流', createdAt: now() }]
+    if (method === 'POST') {
+      const category = find(categories, body.categoryId)
+      const item = { ...body, id: newId(), categoryName: category.name, authorUserId: 1, createdAt: now() }
+      posts.unshift(item)
+      return item
+    }
     return b ? find(posts, b) : page(posts.filter(item => !query.categoryId || item.categoryId === Number(query.categoryId)), query)
   }
   if (area === 'search') {

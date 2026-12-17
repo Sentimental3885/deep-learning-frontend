@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "predev": "node prepare-reader.mjs",
+    "predev": "node prepare-reader.mjs && npm run build:blog",
     "prepreview": "node prepare-reader.mjs",
+    "build:blog": "node prepare-blog.mjs",
     "build:reader": "node prepare-reader.mjs --build",
-    "build": "npm run build:reader && vite build",
+    "build": "npm run build:reader && npm run build:blog && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@aiden0z/pptx-renderer": "^1.4.0",
     "@noble/hashes": "^2.0.0",
     "dompurify": "^3.2.0",
     "jszip": "^3.10.2",

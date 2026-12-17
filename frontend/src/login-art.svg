@@ -1,0 +1,55 @@
+<svg viewBox="0 0 1200 760" preserveAspectRatio="xMinYMid slice" xmlns="http://www.w3.org/2000/svg">
+<style>
+  text { font-family: Arial, "Microsoft YaHei", sans-serif; }
+  @media (prefers-reduced-motion: no-preference) {
+    #ribbonA { animation: swell 12s ease-in-out -3s infinite; }
+    #ribbonB { animation: loop 10s ease-in-out -7s infinite; }
+    #ribbonC { animation: ripple 8s ease-in-out -1s infinite; }
+    .tail { transform-origin: 142px 205px; animation: sway 3.8s ease-in-out infinite alternate; }
+    ellipse[ry="9"] { transform-box: fill-box; transform-origin: center; animation: blink 5.4s infinite; }
+    .hello { transform-origin: 196px 172px; animation: wave 7s ease-in-out infinite; }
+  }
+  @keyframes swell {
+    33% { d: path("M-80 222 C110 240 260 -10 391 50 S550 182 686 129 S1015 -8 1240 -40"); }
+    67% { d: path("M-80 222 C110 180 280 30 391 42 S580 148 686 107 S1005 50 1240 -40"); }
+  }
+  @keyframes loop {
+    35% { d: path("M184 -45 C238 58 426 83 450 162 C478 269 149 228 68 362 C-62 520 171 621 455 645"); }
+    70% { d: path("M184 -45 C238 20 379 110 419 162 C486 235 181 255 48 362 C-101 520 171 621 455 645"); }
+  }
+  @keyframes ripple {
+    33% { d: path("M-55 160 C90 255 205 307 365 221 S610 15 653 -64"); }
+    67% { d: path("M-55 160 C100 338 213 235 365 188 S563 37 653 -64"); }
+  }
+  @keyframes sway { from { transform: rotate(-3deg) } to { transform: rotate(6deg) } }
+  @keyframes blink { 0%,92%,96%,100% { transform: scaleY(1) } 94% { transform: scaleY(.09) } }
+  @keyframes wave { 0%,76%,96%,100% { transform: rotate(0) } 81%,91% { transform: rotate(-12deg) } 86% { transform: rotate(3deg) } }
+</style>
+<g fill="none" stroke="#101010" stroke-width="66">
+  <path id="ribbonA" d="M-80 222 C110 206 268 5 391 39 S556 166 686 121 S1007 20 1240 -40"/>
+  <path id="ribbonB" d="M184 -45 C238 42 409 95 438 162 C482 253 161 242 56 362 C-84 520 171 621 455 645"/>
+</g>
+<g fill="white" font-size="21" font-weight="600" letter-spacing=".8">
+  <text dy="7"><textPath href="#ribbonA" startOffset="14%">山东大学 / SDU</textPath></text>
+  <text dy="7"><textPath href="#ribbonA" startOffset="64%">数据库 / 软件工程 ↗</textPath></text>
+  <text dy="5" font-size="14"><textPath href="#ribbonB" startOffset="53%">操作系统 / 计算机网络</textPath></text>
+  <text dy="6" font-size="17"><textPath href="#ribbonB" startOffset="84%">下一步 / NEXT STEP ↗</textPath></text>
+</g>
+<path id="ribbonC" d="M-55 160 C91 302 199 272 365 205 S588 25 653 -64" stroke="#3049fa" stroke-width="72" fill="none"/>
+<text dy="7" fill="white" font-size="22" font-weight="650" letter-spacing=".8"><textPath href="#ribbonC" startOffset="30%">数据结构 / Web 技术</textPath></text>
+<g transform="translate(125 345)">
+ <g class="tail"><path d="M142 205 Q111 217 94 191 L77 174 L53 184 L30 156" stroke="#c5ec31" stroke-width="17" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+ <path d="M35 169 C-5 164 2 128 31 138 C27 111 66 117 65 137 Q60 152 35 169Z" fill="#c5ec31"/><path d="M19 143 Q31 151 35 169" stroke="#9ac51f" stroke-width="2" fill="none"/>
+ </g><g transform="rotate(-10 174 117)">
+ <path d="M124 60 C96 31 102 10 116 13 C129 16 137 40 138 48 C132 8 148 -1 158 12 C168 24 158 43 154 54 C174 26 187 31 181 47 Q168 65 155 67Z" fill="#fff9e7" stroke="#39252e" stroke-width="3" stroke-linejoin="round"/>
+ <path d="M124 66 C112 43 137 35 149 51 C168 30 188 51 167 70Z" fill="#3049fa" stroke="#221324" stroke-width="3"/>
+ <ellipse cx="130" cy="109" rx="51" ry="55" fill="#291326" stroke="#452b3f" stroke-width="3"/>
+ <path d="M116 115 C112 72 141 49 176 54 C215 49 240 82 240 119 C239 156 213 178 175 175 C132 173 110 148 116 115Z" fill="#291326" stroke="#452b3f" stroke-width="3"/>
+ <path d="M136 110 C147 89 165 94 181 83 C202 70 224 94 224 118 C225 142 199 151 174 153 C148 155 124 136 136 110Z" fill="#fff9e8"/>
+ <ellipse cx="158" cy="123" rx="6" ry="9" fill="#211923"/><ellipse cx="205" cy="111" rx="6" ry="9" fill="#211923"/><path d="M179 124 Q184 132 190 123" fill="none" stroke="#211923" stroke-width="3.5" stroke-linecap="round"/>
+ <path d="M133 163 Q114 180 124 206 Q130 221 146 224 Q143 238 129 240 Q120 251 147 250 Q164 251 176 232 Q188 247 205 243 Q219 239 204 232 L196 216 Q214 194 201 169Z" fill="#291326" stroke="#452b3f" stroke-width="3"/>
+ <path d="M135 170 Q108 164 108 181 Q111 195 139 194" fill="#291326" stroke="#452b3f" stroke-width="3" stroke-linecap="round"/><g class="hello"><path d="M195 172 Q212 164 221 152 Q235 148 239 159 Q241 176 205 187" fill="#291326" stroke="#452b3f" stroke-width="3" stroke-linecap="round"/>
+ <path d="M244 141 l10 -9 M247 151 l12 -4" stroke="#291326" stroke-width="4" stroke-linecap="round"/>
+ </g>
+</g>
+</g></svg>

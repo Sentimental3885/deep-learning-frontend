@@ -1,5 +1,7 @@
 import { reactive } from 'vue'
 
+const apiOrigin = import.meta.env.API_ORIGIN
+
 const storageKey = 'deep-sleep-student'
 function readSession() {
   try {
@@ -30,7 +32,7 @@ async function transport(path, { method = 'GET', body, token, query, signal } = 
   for (const [key, value] of Object.entries(query || {})) {
     if (value !== undefined && value !== null && value !== '') search.set(key, value)
   }
-  const response = await fetch('/api' + path + (search.size ? '?' + search : ''), {
+  const response = await fetch(apiOrigin + '/api' + path + (search.size ? '?' + search : ''), {
     method,
     signal,
     headers: {
@@ -118,7 +120,7 @@ function putUploadFile(file, url, headers, signal, onProgress) {
         onProgress('uploading', Math.min(100, Math.floor(event.loaded / event.total * 100)))
       }
     }
-    request.open('PUT', url)
+    request.open('PUT', new URL(url, apiOrigin || location.origin))
     for (const [name, value] of Object.entries(headers ?? {})) request.setRequestHeader(name, value)
     request.onload = () => {
       if (request.status >= 200 && request.status < 300) resolve()
@@ -171,7 +173,7 @@ export async function fileDownloadInfo(file, contextType, contextId, preview) {
   const uploadId = file.uploadId ?? file.id
   const { downloadUrl, filename, fileSize, mimeType } = await get('/files/' + uploadId + '/download', { contextType, contextId, preview })
   if (typeof downloadUrl !== 'string' || !downloadUrl) throw new Error('文件地址无效。')
-  const url = new URL(downloadUrl, location.href)
+  const url = new URL(downloadUrl, apiOrigin || location.origin)
   if (!['https:', 'http:', 'blob:'].includes(url.protocol)) throw new Error('文件地址无效。')
   return { url, filename: filename || file.filename || file.originalFilename || '附件', fileSize, mimeType }
 }
