@@ -1,8 +1,17 @@
 services:
   frontend:
-    build: .
+    build:
+      context: .
+      args:
+        VITE_STORAGE_HOST: &bucket ${STORAGE_HOST:-dl-bucket-545432115058-ap-northeast-1-an.s3.ap-northeast-1.amazonaws.com}
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
     environment:
-      API_ORIGIN: ${API_ORIGIN:-https://deep-learning.sentiexception.com}
+      STORAGE_HOST: *bucket
+      API_ORIGIN: ${API_ORIGIN:-http://backend:8080}
     restart: unless-stopped
+
+networks:
+  default:
+    external: true
+    name: ${BACKEND_NETWORK:-deep-learning-backend_default}

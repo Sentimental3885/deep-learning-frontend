@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
+ARG VITE_STORAGE_HOST
 RUN npm run build
 
 FROM nginx:alpine

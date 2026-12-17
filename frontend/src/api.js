@@ -183,6 +183,16 @@ export function requestId() {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-')
 }
 
+// Only relay signed objects for the configured bucket. Never forward API credentials.
+function storageUrl(value) {
+  const url = new URL(value, location.href)
+  const host = import.meta.env.VITE_STORAGE_HOST
+  if (host && url.origin === 'https://' + host && url.searchParams.has('X-Amz-Signature')) {
+    return new URL('/_files' + url.pathname + url.search, location.origin)
+  }
+  return url
+}
+
 function putUploadFile(file, url, headers, signal, onProgress) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
@@ -194,7 +204,7 @@ function putUploadFile(file, url, headers, signal, onProgress) {
         onProgress('uploading', Math.min(100, Math.floor(event.loaded / event.total * 100)))
       }
     }
-    request.open('PUT', url)
+    request.open('PUT', storageUrl(url))
     request.timeout = 300000
     request.ontimeout = () => reject(new ApiError('文件传输超时，请重试。', 0))
     for (const [name, value] of Object.entries(headers ?? {})) request.setRequestHeader(name, value)
@@ -249,7 +259,7 @@ export async function fileDownloadInfo(file, contextType, contextId, preview) {
   const uploadId = file.uploadId ?? file.id
   const { downloadUrl, filename, fileSize, mimeType } = await get('/files/' + uploadId + '/download', { contextType, contextId, preview })
   if (typeof downloadUrl !== 'string' || !downloadUrl) throw new Error('文件地址无效。')
-  const url = new URL(downloadUrl, location.href)
+  const url = storageUrl(downloadUrl)
   if (!['https:', 'http:', 'blob:'].includes(url.protocol)) throw new Error('文件地址无效。')
   return { url, filename: filename || file.filename || file.originalFilename || '附件', fileSize, mimeType }
 }
