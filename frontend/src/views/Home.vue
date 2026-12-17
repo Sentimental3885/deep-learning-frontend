@@ -82,18 +82,16 @@ async function loadStat() {
   const recent = data.value?.recentFeedback ?? []
   if (key === 'graded' && recent.length >= data.value?.counts?.graded) return recent
   if (!data.value?.counts?.[key]) return []
-  const terms = rows(await get('/academic/terms'))
-  const courses = (await Promise.all(terms.map(term => collect('/academic/my-offerings', { termId: term.id })))).flat()
-  const offerings = [...new Map(courses.map(course => [course.id, course])).values()]
+  const offerings = await collect('/academic/my-offerings')
   const assignments = []
   const status = key === 'graded' ? 'GRADED' : 'NOT_SUBMITTED'
   for (let index = 0; index < offerings.length; index += 3) {
     const batch = offerings.slice(index, index + 3)
-    assignments.push(...(await Promise.all(batch.flatMap(course => ['INDIVIDUAL', 'GROUP'].map(async type => {
-      const items = await collect('/academic/offerings/' + course.id + '/assignments', { type })
+    assignments.push(...(await Promise.all(batch.map(async course => {
+      const items = await collect('/academic/offerings/' + course.id + '/assignments')
       return items.filter(item => item.submissionStatus === status)
-        .map(item => ({ ...item, type, offeringId: course.id, courseName: course.courseName }))
-    })))).flat())
+        .map(item => ({ ...item, offeringId: course.id, courseName: course.courseName }))
+    }))).flat())
   }
   if (key === 'graded') {
     const merged = new Map([...assignments, ...recent].map(item => [item.offeringId + ':' + (item.assignmentId ?? item.id), item]))

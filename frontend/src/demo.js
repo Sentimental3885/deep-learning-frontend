@@ -158,7 +158,7 @@ function respond(path, method, body, query) {
   const [, area, a, b, c, d, e, f, g] = path.split('/')
   if (area === 'academic') {
     if (a === 'terms') return terms
-    if (a === 'my-offerings') return page(courses.filter(course => course.termId === Number(query.termId) && state.joined.includes(course.id)).map(course => ({ ...course, pendingAssignmentCount: pending().filter(item => item.offeringId === course.id).length })), query)
+    if (a === 'my-offerings') return page(courses.filter(course => (!query.termId || course.termId === Number(query.termId)) && state.joined.includes(course.id)).map(course => ({ ...course, pendingAssignmentCount: pending().filter(item => item.offeringId === course.id).length })), query)
     if (a === 'enrollments') {
       if (body.joinCode.toUpperCase() !== 'DEMO2026') bad('演示课程码为 DEMO2026。')
       const alreadyEnrolled = state.joined.includes(7)
@@ -193,7 +193,7 @@ function respond(path, method, body, query) {
       return d ? find(questions, d) : page(questions.filter(q => !query.status || q.status === query.status), query)
     }
     const courseAssignments = assignments.filter(item => item.offeringId === course.id)
-    if (!d) return page(courseAssignments.filter(item => item.type === query.type).map(assignmentStatus), query)
+    if (!d) return page(courseAssignments.filter(item => !query.type || item.type === query.type).map(assignmentStatus), query)
     const assignment = find(courseAssignments, d)
     if (!e) return assignmentStatus(assignment)
     if (e === 'my-feedback') return assignment.id === 103 ? feedback : null

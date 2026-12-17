@@ -1,15 +1,15 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { get, post, put } from '../api'
 import { options } from '../staff'
-import { rows, timeLabel, useAction, useLoad } from '../shared'
+import { timeLabel, useAction, useLoad } from '../shared'
 import AttachmentList from '../AttachmentList.vue'
 
 const { base, assignment } = defineProps({ base:String, assignment:Object })
 const root = base + '/assignments/' + assignment.id
 const path = root + '/submissions'
 const page = ref(1)
-const states = { UNSCORED:'待批改', DRAFT:'评分草稿', PUBLISHED:'已发布' }
+const states = { MISSING:'未交', UNSCORED:'待批改', DRAFT:'评分草稿', PUBLISHED:'已发布' }
 const grouped = assignment.type === 'GROUP'
 const names = useLoad(() => root, async () => {
   const items = grouped ? await get(root + '/groups') : await options(base + '/enrollments')
@@ -19,7 +19,22 @@ function owner(item) {
   const key = grouped ? item.groupId : item.submitterUserId
   return names.data.value.get(key) ?? '编号 ' + key
 }
-const list = useLoad(page, () => get(path, { page:page.value, size:20 }))
+const list = useLoad(() => path, () => options(path), [])
+const filter = ref('')
+const records = computed(() => {
+  const submitted = new Set(list.data.value.map(item => grouped ? item.groupId : item.submitterUserId))
+  const missing = []
+  for (const id of names.data.value.keys()) {
+    if (!submitted.has(id)) missing.push({ groupId:id, submitterUserId:id, gradeStatus:'MISSING' })
+  }
+  return [...list.data.value, ...missing]
+})
+const filtered = computed(() => filter.value ? records.value.filter(item => item.gradeStatus === filter.value) : records.value)
+const visible = computed(() => filtered.value.slice((page.value - 1) * 20, page.value * 20))
+watch(filter, () => { page.value = 1 })
+watch(() => filtered.value.length, count => {
+  page.value = Math.max(1, Math.min(page.value, Math.ceil(count / 20)))
+})
 const submission = ref(null)
 const grade = ref({})
 const notice = ref('')
@@ -63,16 +78,23 @@ async function publish() {
   <p v-if="notice && !submission" class="good" role="status">{{ notice }}</p>
   <p v-if="actionError && !submission" class="error">{{ actionError }}</p>
   <LoadState :busy="list.busy.value || names.busy.value" :error="list.error.value || names.error.value"
-    :empty="!rows(list.data.value).length" message="暂无正式提交" @retry="names.error.value ? names.load() : list.load()">
-    <div class="staff-table"><table>
+    @retry="names.error.value ? names.load() : list.load()">
+    <div class="toolbar grade-filters">
+      <button class="button" :class="{ primary: !filter }" @click="filter = ''">全部 {{ records.length }}</button>
+      <button v-for="(label,key) in states" :key="key" class="button" :class="{ primary: filter === key }" @click="filter = key">
+        {{ label }} {{ records.filter(item => item.gradeStatus === key).length }}
+      </button>
+    </div>
+    <p v-if="!visible.length" class="state">暂无匹配记录</p>
+    <div v-else class="staff-table"><table>
       <thead><tr><th>{{ grouped ? '小组' : '学生' }}</th><th>提交时间</th><th>评分状态</th><th>操作</th></tr></thead>
-      <tbody><tr v-for="item in rows(list.data.value)" :key="item.id">
-        <td>{{ owner(item) }}</td><td>{{ timeLabel(item.submittedAt) }}</td>
+      <tbody><tr v-for="item in visible" :key="item.id ?? 'missing-' + item.submitterUserId">
+        <td>{{ owner(item) }}</td><td>{{ item.id ? timeLabel(item.submittedAt) : '—' }}</td>
         <td>{{ states[item.gradeStatus] }} {{ item.grade?.score }}</td>
-        <td><button class="text-button" :disabled="saving" @click="open(item)">查看提交</button></td>
+        <td><button v-if="item.id" class="text-button" :disabled="saving" @click="open(item)">查看提交</button></td>
       </tr></tbody>
     </table></div>
-    <Pager v-model:page="page" :result="list.data.value"/>
+    <Pager v-model:page="page" :result="{ total:filtered.length, size:20 }"/>
   </LoadState>
   <Modal v-if="submission" :title="owner(submission)" :locked="saving" @close="close">
     <p v-if="submission.description" class="prewrap">{{ submission.description }}</p>
@@ -91,3 +113,6 @@ async function publish() {
     </form>
   </Modal>
 </template>
+<style scoped>
+.grade-filters { margin-top: 16px }
+</style>
