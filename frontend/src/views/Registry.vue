@@ -1,4 +1,5 @@
 <script setup>
+import { Plus } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import { get, patch, post, put } from '../api'
 import { rows, teachersOf, timeLabel, useAction, useLoad } from '../shared'
@@ -109,7 +110,7 @@ async function read(item) {
     <h1>{{ title }}</h1>
     <div class="toolbar">
       <button v-if="kind === 'forum'" class="button" @click="open(null,true)">新增分类</button>
-      <button class="button primary" :disabled="saving || (kind === 'offerings' && !filter)" @click="open()">{{ kind === 'forum' ? '发布帖子' : '新增' + label }}</button>
+      <button class="button primary" :disabled="saving || (kind === 'offerings' && !filter)" @click="open()"><Plus :size="17"/>{{ kind === 'forum' ? '发布帖子' : '新增' + label }}</button>
     </div>
   </div>
   <form v-if="kind === 'courses'" class="staff-actions" @submit.prevent="filter = search.trim()">
@@ -141,7 +142,7 @@ async function read(item) {
           <td>{{ item.name ?? item.courseName ?? item.title }}</td>
           <td v-if="kind === 'majors'">{{ item.id }}</td>
           <template v-if="kind === 'classes'"><td>{{ item.id }}</td><td>{{ filters.data.value.find(m => m.id === item.majorId)?.name }}</td><td>{{ item.enrollmentYear }}</td></template>
-          <template v-if="kind === 'terms'"><td>{{ item.startDate }} 至 {{ item.endDate }}</td><td>{{ item.current ? '是' : '—' }}</td></template>
+          <template v-if="kind === 'terms'"><td>{{ item.startDate }} 至 {{ item.endDate }}</td><td><span v-if="item.current" class="status-tag" data-state="ACTIVE">当前学期</span><span v-else>—</span></td></template>
           <template v-if="kind === 'courses'"><td>{{ item.code }}</td><td>{{ item.description || '—' }}</td></template>
           <td v-if="kind === 'offerings'">{{ teachersOf(item) }}</td>
           <template v-if="kind === 'forum'"><td>{{ item.categoryName }}</td><td>{{ timeLabel(item.createdAt) }}</td></template>

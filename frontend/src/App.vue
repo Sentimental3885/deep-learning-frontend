@@ -193,7 +193,7 @@ async function leave() {
     <ThemeSwitch v-if="!route.path.startsWith('/notebooks/')" class="standalone-theme"/>
     <RouterView/>
   </template>
-  <div v-else class="app-shell">
+  <div v-else class="app-shell" :class="{ 'staff-shell': !student }">
     <header class="topbar">
       <div class="brand-group">
         <button v-if="student" ref="navigationToggle" class="icon-button nav-toggle" type="button" aria-label="导航菜单" aria-controls="app-navigation" :aria-expanded="navigationOpen" @click="toggleNavigation">

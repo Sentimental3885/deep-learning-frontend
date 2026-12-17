@@ -93,7 +93,7 @@ html[data-theme=dark] .topbar .searchbox {
   .topbar .brand-group,.topbar .top-actions { gap:4px }
 }
 /* Keep the page filter at the root so fixed layers retain viewport positioning. */
-html[data-theme=dark] {
+html[data-theme=dark]:not(:has(.staff-shell)) {
   background:#f4f5f7;
   filter:invert(.92) hue-rotate(180deg);
 }

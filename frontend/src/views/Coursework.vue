@@ -75,7 +75,7 @@ async function publish(item) {
         <tbody><tr v-for="item in rows(data)" :key="item.id">
           <td>{{ item.title }}<br><small>{{ item.type === 'GROUP' ? '小组' : '个人' }} · {{ item.maxScore }} 分</small></td>
           <td>{{ timeLabel(item.dueAt) }}</td>
-          <td>{{ item.publishedAt ? '已发布' : '草稿' }}</td>
+          <td><span class="status-tag" :data-state="item.publishedAt ? 'PUBLISHED' : 'DRAFT'">{{ item.publishedAt ? '已发布' : '草稿' }}</span></td>
           <td>
             <button v-if="item.type === 'GROUP'" class="text-button" :disabled="saving" @click="open(item,'groups')">分组</button>
             <template v-if="!item.publishedAt">

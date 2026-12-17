@@ -962,3 +962,21 @@ button.heatmap-cell:hover .heatmap-top { border-color: #345b4c; }
   .topbar .top-actions .notification { gap: 0; padding: 3px 5px; }
   .notification .notification-mascot { width: 34px; height: 32px; }
 }
+
+/* Shared form, feedback and navigation states */
+.modal { background:var(--surface) }
+.modal::backdrop { backdrop-filter:blur(4px) }
+.modal-head { padding-bottom:12px; border-bottom:1px solid var(--line) }
+.modal-head h2 { overflow-wrap:anywhere }
+.modal-head button { flex:none }
+.form :is(input,select,textarea):focus, .staff-actions :focus {
+  border-color:var(--blue); box-shadow:0 0 0 3px color-mix(in srgb,var(--blue) 14%,transparent);
+}
+.pager { font-variant-numeric:tabular-nums; gap:14px }
+.pager .button { min-height:32px; padding:6px 12px }
+.state > svg { display:block; margin:0 auto 10px; color:var(--muted) }
+.state[role=alert] > svg { color:var(--danger,#a03e27) }
+@media(prefers-reduced-motion:no-preference) {
+  .state-spinner { animation:state-spin .95s linear infinite }
+  @keyframes state-spin { to { transform:rotate(360deg) } }
+}

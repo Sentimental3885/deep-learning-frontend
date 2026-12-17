@@ -105,7 +105,8 @@ async function visibility(item) {
     <div class="staff-table"><table>
       <thead><tr><th>标题</th><th>{{ materials ? '类型' : questions ? '提问人' : '排序' }}</th><th>操作</th></tr></thead>
       <tbody><tr v-for="item in rows(data)" :key="item.id">
-        <td>{{ item.title }}<small v-if="materials"> · {{ item.published ? '已发布' : '未发布' }}</small></td>
+        <td>{{ item.title }} <span v-if="materials" class="status-tag" :data-state="item.published ? 'PUBLISHED' : 'DRAFT'">{{ item.published ? '已发布' : '未发布' }}</span>
+          <span v-if="questions" class="status-tag" :data-state="item.status">{{ item.status === 'PENDING' ? '待回复' : '已回复' }}</span></td>
         <td>{{ materials ? types[item.type] : questions ? item.authorName : item.sortOrder }}</td>
         <td><button class="text-button" :disabled="saving" @click="open(item)">{{ questions ? item.status === 'PENDING' ? '回复' : '查看回复' : '编辑' }}</button>
           <button v-if="materials" class="text-button" :disabled="saving" @click="visibility(item)">{{ item.published ? '隐藏' : '发布' }}</button>

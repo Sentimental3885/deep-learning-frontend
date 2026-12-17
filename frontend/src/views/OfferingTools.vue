@@ -35,6 +35,7 @@ async function save() {
     <LoadState :busy="busy" :error="error" @retry="load">
       <form v-if="schedule" class="form" @submit.prevent="save">
         <fieldset v-for="(slot,i) in slots" :key="i" class="form">
+          <legend>时段 {{ i+1 }}</legend>
           <div class="split">
             <select v-model="slot.dayOfWeek" aria-label="星期">
               <option v-for="(day,index) in weekdays" :key="day" :value="index + 1">{{ day }}</option>
@@ -44,7 +45,7 @@ async function save() {
             </select>
             <button type="button" class="text-button" @click="slots.splice(i,1)">移除</button>
           </div>
-          <div class="split">
+          <div class="split slot-range">
             <label>起始周<input v-model.number="slot.startWeek" type="number" min="1" max="53" required></label>
             <label>结束周<input v-model.number="slot.endWeek" type="number" :min="slot.startWeek" max="53" required></label>
             <label>起始节<input v-model.number="slot.startSection" type="number" min="1" max="12" required></label>
@@ -60,7 +61,7 @@ async function save() {
       </form>
       <template v-else>
         <p>共 {{ data.total }} 名学生</p>
-        <div v-for="item in rows(data)" :key="item.userId" class="split"><strong>{{ item.name }}</strong><span>{{ item.stid }}</span></div>
+        <div v-for="item in rows(data)" :key="item.userId" class="split staff-row"><strong>{{ item.name }}</strong><span>{{ item.stid }}</span></div>
         <Pager v-model:page="page" :result="data"/>
       </template>
     </LoadState>
@@ -68,6 +69,7 @@ async function save() {
 </template>
 <style scoped>
 fieldset { border:1px solid var(--line); padding:12px; border-radius:10px; min-width:0 }
+.slot-range { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) }
 fieldset label { min-width:0 }
 @media(max-width:500px) { fieldset .split { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) } }
 </style>

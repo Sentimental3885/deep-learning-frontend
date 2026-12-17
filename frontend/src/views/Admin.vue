@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { BookOpen, CalendarDays, GraduationCap, Library, MessagesSquare, School, Users } from 'lucide-vue-next'
 import { session } from '../api'
+import StaffNav from '../StaffNav.vue'
 import Accounts from './Accounts.vue'
 import Registry from './Registry.vue'
 
@@ -22,11 +23,7 @@ const school = '/system/schools/' + session.account.user.schoolId
 
 <template>
   <div class="staff-layout">
-    <nav class="staff-nav" aria-label="教务管理">
-      <RouterLink v-for="[id,label,icon] in sections" :key="id" :to="'/admin/' + id" :class="{ chosen: section[0] === id }">
-        <component :is="icon" :size="18"/>{{ label }}
-      </RouterLink>
-    </nav>
+    <StaffNav title="教务管理" :sections="sections" :active="section[0]" :link="key => '/admin/' + key" mascot/>
     <section class="staff-content">
       <Accounts v-if="section[0] === 'accounts'" :school="school"/>
       <Registry v-else :key="section[0]" :kind="section[0]" :title="section[1]" :school="school"/>

@@ -6,8 +6,8 @@ import Modal from './Modal.vue'
 import Pager from './Pager.vue'
 import { readerEnabled, session } from './api'
 import './styles.css'
-import './staff.css'
 import './theme.css'
+import './staff.css'
 import { redirectFor } from './roles'
 
 const routes = [
