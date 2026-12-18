@@ -5,17 +5,21 @@ import { Check, KeyRound, LogOut, PencilLine } from 'lucide-vue-next'
 import { api, post, setAccount } from './api'
 import { rows, useAction, useLoad } from './shared'
 
-const props = defineProps({ account:Object, profile:Object, storageKey:String, term:String })
-const emit = defineEmits(['saved','close','logout'])
+const props = defineProps({ account:Object, profile:Object, storageKey:String, term:String, refreshError:Boolean })
+const emit = defineEmits(['saved','close','logout','retry'])
 const router = useRouter()
 const user = computed(() => props.account.user)
 const colors = { 雾蓝:'#e2ebff', 杏橙:'#ffe4ce', 青竹:'#d9f1df', 丁香:'#eee5fc', 樱粉:'#fce1e8' }
-const draft = reactive({ nickname:'', major:'', group:'', color:colors.雾蓝, avatar:'', ...props.profile })
+function localProfile() {
+  const { color = colors.雾蓝, avatar = '' } = props.profile
+  return { color, avatar }
+}
+const draft = reactive(localProfile())
 const choosingAvatar = ref(false)
 const mode = ref('view')
 const notice = ref('')
 const editing = computed(() => mode.value === 'edit')
-const nickname = computed(() => (editing.value ? draft : props.profile).nickname || user.value.name || '同学')
+const name = computed(() => user.value.name?.trim())
 const school = useLoad(() => user.value.schoolId, async () => {
   if (props.account.demo || !user.value.schoolId) return ''
   const list = rows(await api('/auth/schools', { public:true, signal:AbortSignal.timeout(10000) }))
@@ -27,7 +31,7 @@ function switchMode(next) {
   notice.value = ''
   actionError.value = ''
   Object.assign(password, { current:'', next:'', repeat:'' })
-  if (next === 'edit') Object.assign(draft, { nickname:'', major:'', group:'', color:colors.雾蓝, avatar:'' }, props.profile)
+  if (next === 'edit') Object.assign(draft, localProfile())
   mode.value = next
 }
 async function chooseAvatar(event) {
@@ -65,7 +69,7 @@ function save() {
   catch { actionError.value = '保存失败，请检查浏览器的本地存储权限。'; return }
   emit('saved',value)
   switchMode('view')
-  notice.value = '个人资料已保存到此浏览器'
+  notice.value = '头像设置已保存到此浏览器'
 }
 function changePassword() {
   run(async () => {
@@ -83,15 +87,15 @@ function changePassword() {
 </script>
 
 <template>
-  <Modal :title="editing ? '编辑个人资料' : mode==='password' ? '修改密码' : '个人信息'" :locked="saving" @close="emit('close')">
+  <Modal :title="editing ? '编辑头像' : mode==='password' ? '修改密码' : '个人信息'" :locked="saving" @close="emit('close')">
     <div class="profile">
       <header>
         <b :style="{backgroundColor:editing ? draft.color : profile.color || colors.雾蓝}">
           <img v-if="editing ? draft.avatar : profile.avatar" class="profile-avatar-image" :src="editing ? draft.avatar : profile.avatar" alt="">
-          <span v-else>{{ Array.from(nickname)[0] }}</span>
+          <span v-else>{{ name ? Array.from(name)[0] : '学' }}</span>
         </b>
-        <div><h3>{{ nickname }}</h3><small>学生 · {{ user.stid }}</small></div>
-        <button v-if="mode==='view'" class="text-button" @click="switchMode('edit')"><PencilLine :size="15"/> 编辑资料</button>
+        <div><h3>{{ name || user.stid }}</h3><small>学生<span v-if="name"> · {{ user.stid }}</span></small></div>
+        <button v-if="mode==='view'" class="text-button" @click="switchMode('edit')"><PencilLine :size="15"/> 编辑头像</button>
       </header>
       <template v-if="mode==='view'">
         <dl>
@@ -99,9 +103,12 @@ function changePassword() {
             <button v-if="school.error.value" class="text-button" @click="school.load">重新获取校名</button>
           </dd>
           <dt>当前学期</dt><dd>{{ term || '未提供' }}</dd>
-          <dt>专业</dt><dd>{{ profile.major || '未填写' }}</dd>
-          <dt>班级</dt><dd>{{ profile.group || '未填写' }}</dd>
+          <dt>专业</dt><dd>{{ user.majorName?.trim() || '未提供' }}</dd>
+          <dt>班级</dt><dd>{{ user.clazzName?.trim() || '未提供' }}</dd>
         </dl>
+        <p v-if="refreshError" class="error" role="alert">教务资料刷新失败，当前显示上次获取的信息。
+          <button type="button" class="text-button" @click="emit('retry')">重试</button>
+        </p>
         <p v-if="notice" role="status">{{ notice }}</p>
         <footer>
           <button v-if="!account.demo" class="button" @click="switchMode('password')"><KeyRound :size="16"/>修改密码</button>
@@ -118,10 +125,7 @@ function changePassword() {
         <div v-if="!draft.avatar" class="palette">头像颜色
           <button v-for="(color, label) in colors" :key="label" type="button" :aria-label="label" :aria-pressed="draft.color===color" :style="{backgroundColor:color}" @click="draft.color=color"><Check v-if="draft.color===color" :size="16"/></button>
         </div>
-        <label>昵称<input v-model.trim="draft.nickname" maxlength="20" :placeholder="user.name || '同学'"></label>
-        <label>专业<input v-model.trim="draft.major" maxlength="50" placeholder="填写专业名称"></label>
-        <label>班级<input v-model.trim="draft.group" maxlength="40" placeholder="填写所在班级"></label>
-        <small>以上资料仅保存在此浏览器，学号和学校由学校统一管理。</small>
+        <small>头像设置仅保存在此浏览器。姓名、学号、专业和班级由学校统一管理。</small>
         <footer><button class="button" type="button" @click="switchMode('view')">取消</button><button class="button primary" :disabled="choosingAvatar">保存修改</button></footer>
       </form>
       <form v-else class="form" @submit.prevent="changePassword">

@@ -35,7 +35,7 @@ watch(profileKey, key => {
   try { profile.value = JSON.parse(localStorage.getItem(key)) || {} }
   catch { profile.value = {} }
 }, { immediate:true })
-const displayName = computed(() => profile.value.nickname || person(account.value?.user))
+const displayName = computed(() => person(account.value?.user))
 let unreadVersion = 0
 const { data: notices, busy: loadingNotices, error: noticeError, load: loadNotices } = useLoad(
   () => active.value === 'notices' && [unreadOnly.value, page.value],
@@ -112,24 +112,36 @@ onUnmounted(() => {
   document.removeEventListener('keydown', dismissNavigationOnEscape)
 })
 const term = ref('')
-watch(() => account.value?.user?.userId, async id => {
-  term.value = ''
-  if (!id || account.value.user.mustChangePassword) return
+const profileError = ref(false)
+let profileRequest
+async function refreshUser() {
   const current = account.value
-  if (!current.demo) {
-    try {
-      const user = await api('/auth/me')
-      if (session.account?.user?.userId !== id) return
-      if (!workspaces[user.role]) return setAccount(null)
-      updateAccount({ ...session.account, user })
-      if (user.mustChangePassword) return
-    } catch {
-      if (!session.account || session.account.user.mustChangePassword) return
-    }
-  }
-  if (!student.value) return
+  if (!current || current.demo || current.user.mustChangePassword) return
+  if (profileRequest?.user === current.user) return profileRequest.promise
+  profileError.value = false
+  const request = { user: current.user }
+  profileRequest = request
+  request.promise = api('/auth/me').then(user => {
+    if (account.value?.user !== request.user) return
+    if (!workspaces[user.role]) return setAccount(null)
+    updateAccount({ ...account.value, user })
+  }).catch(() => {
+    if (account.value?.user === request.user) profileError.value = true
+  }).finally(() => {
+    if (profileRequest === request) profileRequest = null
+  })
+  return request.promise
+}
+watch(active, value => {
+  if (value === 'account') refreshUser()
+})
+watch(profileKey, async key => {
+  term.value = ''
+  profileError.value = false
+  await refreshUser()
+  if (key !== profileKey.value || !student.value || account.value.user.mustChangePassword) return
   const result = rows(await get('/academic/terms').catch(() => []))
-  if (account.value?.user?.userId === id) term.value = (result.find(item => item.current) ?? result[0])?.name || ''
+  if (key === profileKey.value) term.value = (result.find(item => item.current) ?? result[0])?.name || ''
 }, { immediate: true })
 async function countUnread() {
   const version = ++unreadVersion
@@ -141,7 +153,7 @@ async function countUnread() {
   const result = await get('/notifications/unread-count').catch(() => null)
   if (result && version === unreadVersion) unread.value = result.unreadCount ?? 0
 }
-watch(() => [route.fullPath, account.value?.user?.userId], () => {
+watch([() => route.fullPath, () => account.value?.user?.userId], () => {
   closeNavigation()
   active.value = ''
   countUnread()
@@ -251,6 +263,7 @@ async function leave() {
       <Pager v-if="!loadingNotices && !saving" v-model:page="page" :result="notices"/>
     </Modal>
     <StudentProfile v-if="student && active === 'account'" :key="profileKey" :storage-key="profileKey" :profile="profile" :account="account" :term="term"
+      :refresh-error="profileError" @retry="refreshUser"
       @saved="profile = $event" @close="active = ''" @logout="active = ''; leave()"/>
     <Modal v-if="!student && active === 'account'" :title="workspace.title + '账号'" @close="active = ''">
       <p>{{ person(account?.user) }} · {{ workspace.title }}</p>
