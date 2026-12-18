@@ -1,4 +1,6 @@
 <script setup>
+import MotionCollapse from '../MotionCollapse.vue'
+import { vFolderSize, vPanelMotion } from '../motion'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, ArrowRight, FileText, MessageCircle, Plus } from 'lucide-vue-next'
@@ -92,87 +94,94 @@ function downloadText(item) {
   <RouterLink :to="{ path: '/courses', query: { term: route.query.term ?? course.data.value?.termId } }" class="back"><ArrowLeft :size="17"/>我的课程</RouterLink>
   <LoadState :busy="course.busy.value" :error="course.error.value" @retry="course.load">
     <div class="compact-head"><h1>{{ titleOf(course.data.value) }}</h1><p class="muted">{{ teachersOf(course.data.value) }} · {{ course.data.value?.termName }}</p></div>
-    <nav class="folders" aria-label="课程板块">
+    <nav v-panel-motion="list.busy.value" class="folders" aria-label="课程板块">
       <RouterLink v-for="[key, label, color] in [['assignments','课程作业','sand'],['materials','课程资料','sage'],['qa','课程答疑','lilac']]" :key="key" :class="[color, { active: tab === key }]" :to="link(key)">{{ label }}</RouterLink>
     </nav>
-    <div class="card folder-body" :class="'section-' + tab">
-      <template v-if="tab === 'assignments'">
-        <div class="split section-head"><h2>{{ assignmentType === 'GROUP' ? '小组作业' : '个人作业' }}</h2><span class="muted">{{ list.data.value?.total ?? rows(list.data.value).length }} 项</span></div>
-        <LoadState :busy="list.busy.value" :error="list.error.value" :empty="!rows(list.data.value).length" message="暂无发布的作业" @retry="list.load">
-          <div v-for="item in rows(list.data.value)" :key="item.id" class="line split">
-            <div><h3>{{ item.title }}</h3><p class="muted">{{ timeLabel(item.dueAt) }} 截止 <template v-if="item.groupSummary"> · {{ item.groupSummary.completedTasks ?? 0 }} / {{ item.groupSummary.totalTasks ?? 0 }} 项分工已完成</template></p></div>
-            <div class="toolbar"><span class="pill" :class="item.submissionStatus?.toLowerCase()">{{ statusText(item.submissionStatus) }}</span>
-              <span v-if="assignmentType === 'GROUP' && item.groupSummary == null" class="muted">尚未分组</span>
-              <RouterLink v-else class="button" :to="{ path: assignmentPath(offeringId, item.id) + (item.feedbackAvailable || item.submissionStatus === 'GRADED' ? '/feedback' : assignmentType === 'GROUP' ? '/tasks' : ''), query: { term: route.query.term ?? course.data.value?.termId } }">{{ item.feedbackAvailable || item.submissionStatus === 'GRADED' ? '查看反馈' : assignmentType === 'GROUP' ? '查看分工' : item.submissionStatus === 'NOT_SUBMITTED' && Date.parse(item.dueAt) > Date.now() ? '去提交' : '查看作业' }}<ArrowRight :size="16"/></RouterLink>
+    <div class="card folder-body" :class="'section-' + tab"
+      v-folder-size="{ key: tab + ':' + (route.query.type ?? ''), busy: list.busy.value }">
+      <div class="folder-content">
+        <template v-if="tab === 'assignments'">
+          <div class="split section-head"><h2>{{ assignmentType === 'GROUP' ? '小组作业' : '个人作业' }}</h2><span class="muted">{{ list.data.value?.total ?? rows(list.data.value).length }} 项</span></div>
+          <LoadState :busy="list.busy.value" :error="list.error.value" :empty="!rows(list.data.value).length" message="暂无发布的作业" @retry="list.load">
+            <div v-for="item in rows(list.data.value)" :key="item.id" class="line split">
+              <div><h3>{{ item.title }}</h3><p class="muted">{{ timeLabel(item.dueAt) }} 截止 <template v-if="item.groupSummary"> · {{ item.groupSummary.completedTasks ?? 0 }} / {{ item.groupSummary.totalTasks ?? 0 }} 项分工已完成</template></p></div>
+              <div class="toolbar"><span class="pill" :class="item.submissionStatus?.toLowerCase()">{{ statusText(item.submissionStatus) }}</span>
+                <span v-if="assignmentType === 'GROUP' && item.groupSummary == null" class="muted">尚未分组</span>
+                <RouterLink v-else class="button" :to="{ path: assignmentPath(offeringId, item.id) + (item.feedbackAvailable || item.submissionStatus === 'GRADED' ? '/feedback' : assignmentType === 'GROUP' ? '/tasks' : ''), query: { term: route.query.term ?? course.data.value?.termId } }">{{ item.feedbackAvailable || item.submissionStatus === 'GRADED' ? '查看反馈' : assignmentType === 'GROUP' ? '查看分工' : item.submissionStatus === 'NOT_SUBMITTED' && Date.parse(item.dueAt) > Date.now() ? '去提交' : '查看作业' }}<ArrowRight :size="16"/></RouterLink>
+              </div>
             </div>
+          </LoadState>
+        </template>
+        <template v-else-if="tab === 'materials'">
+          <div class="split section-head">
+            <h2>{{ materials.find(([type]) => type === materialType)[1] }}</h2>
+            <small>共 {{ list.data.value?.total ?? rows(list.data.value).length }} {{ bank?'套':'份' }}</small>
           </div>
-        </LoadState>
-      </template>
-      <template v-else-if="tab === 'materials'">
-        <div class="split section-head">
-          <h2>{{ materials.find(([type]) => type === materialType)[1] }}</h2>
-          <small>共 {{ list.data.value?.total ?? rows(list.data.value).length }} {{ bank?'套':'份' }}</small>
-        </div>
-        <LoadState :busy="list.busy.value" :error="list.error.value" :empty="!rows(list.data.value).length" message="暂无发布的课程资料" @retry="list.load">
-          <article v-for="item in rows(list.data.value)" :key="item.id" class="line resource">
-            <RouterLink class="resource-main" :to="preview(item)">
-              <span class="resource-icon" :class="materialType"><FileText :size="24"/></span>
-              <div>
-                <small v-if="item.teachingWeek">第 {{ item.teachingWeek }} 周</small>
-                <small v-else-if="item.questionCount!=null">{{ item.questionCount }} 道题</small>
-                <h3>{{ item.title }}</h3>
-                <p class="muted">{{ item.description }}</p>
-              </div>
-            </RouterLink>
-            <div class="toolbar">
-              <RouterLink class="button read-action" :to="preview(item)">{{ bank ? '进入练习' : '预览' }} <ArrowRight :size="15"/></RouterLink>
-              <AttachmentDownload v-if="filesOf(item)?.length===1" :file="filesOf(item)[0]" context="MATERIAL" :record-id="Number(item.id)"/>
-              <RouterLink v-else-if="filesOf(item)?.length>1" :to="preview(item)" class="button">{{ filesOf(item).length }} 个附件</RouterLink>
-              <small v-else-if="filesOf(item)===undefined">读取附件中…</small>
-              <small v-else-if="filesOf(item)===null">请进入详情重试</small>
-              <button v-else-if="item.description" class="button" @click="downloadText(item)">下载简介</button>
-            </div>
-          </article>
-        </LoadState>
-      </template>
-      <template v-else>
-        <div class="columns qa-columns">
-          <section>
-            <div class="split section-head"><h2>课程提问</h2><button class="button primary" @click="ask = true"><Plus :size="17"/>我要提问</button></div>
-            <div class="toolbar question-filters">
-              <button v-for="[key,label] in [['','全部'],['PENDING','待回复'],['ANSWERED','已回复']]" :key="key" :aria-pressed="status===key" @click="filterQuestions(key)">{{ label }}</button>
-            </div>
-            <LoadState :busy="list.busy.value" :error="list.error.value" :empty="!rows(list.data.value).length && !detailId" message="还没有课程提问" @retry="list.load">
-              <div v-if="detailId && !rows(list.data.value).some(item => String(item.id) === detailId)" class="question-detail">
-                <LoadState :busy="detail.busy.value" :error="detail.error.value" @retry="detail.load">
-                  <div class="split"><h3>{{ detail.data.value?.title }}</h3><button class="text-button" @click="closeDetail">收起</button></div>
-                  <QuestionBody v-if="current" :key="current.id" :question="current"/>
-                </LoadState>
-              </div>
-              <div v-for="item in rows(list.data.value)" :key="item.id" class="question-item">
-                <RouterLink class="line split question-row" :aria-expanded="detailId === String(item.id)" :to="link('qa', detailId === String(item.id) ? {} : { question: item.id })">
-                  <div><h3>{{ item.title }}</h3><p class="muted">{{ item.authorName }} · {{ timeLabel(item.createdAt) }} <template v-if="item.attachments?.length"> · {{ item.attachments.length }} 个附件</template></p></div>
-                  <span class="pill" :class="{ answered: item.status === 'ANSWERED' }">{{ item.status === 'ANSWERED' ? '已回复' : '待回复' }}</span>
-                </RouterLink>
-                <div v-if="detailId === String(item.id)" class="question-detail">
-                  <LoadState :busy="detail.busy.value" :error="detail.error.value" @retry="detail.load">
-                    <QuestionBody v-if="current" :key="current.id" :question="current"/>
-                  </LoadState>
+          <LoadState :busy="list.busy.value" :error="list.error.value" :empty="!rows(list.data.value).length" message="暂无发布的课程资料" @retry="list.load">
+            <article v-for="item in rows(list.data.value)" :key="item.id" class="line resource">
+              <RouterLink class="resource-main" :to="preview(item)">
+                <span class="resource-icon" :class="materialType"><FileText :size="24"/></span>
+                <div>
+                  <small v-if="item.teachingWeek">第 {{ item.teachingWeek }} 周</small>
+                  <small v-else-if="item.questionCount!=null">{{ item.questionCount }} 道题</small>
+                  <h3>{{ item.title }}</h3>
+                  <p class="muted">{{ item.description }}</p>
                 </div>
+              </RouterLink>
+              <div class="toolbar">
+                <RouterLink class="button read-action" :to="preview(item)">{{ bank ? '进入练习' : '预览' }} <ArrowRight :size="15"/></RouterLink>
+                <AttachmentDownload v-if="filesOf(item)?.length===1" :file="filesOf(item)[0]" context="MATERIAL" :record-id="Number(item.id)"/>
+                <RouterLink v-else-if="filesOf(item)?.length>1" :to="preview(item)" class="button">{{ filesOf(item).length }} 个附件</RouterLink>
+                <small v-else-if="filesOf(item)===undefined">读取附件中…</small>
+                <small v-else-if="filesOf(item)===null">请进入详情重试</small>
+                <button v-else-if="item.description" class="button" @click="downloadText(item)">下载简介</button>
               </div>
-            </LoadState>
-          </section>
-          <aside class="faq">
-            <h2 class="toolbar"><MessageCircle :size="19"/>常见答疑</h2>
-            <LoadState :busy="faqs.busy.value" :error="faqs.error.value" :empty="!rows(faqs.data.value).length" message="暂无常见答疑" @retry="faqs.load">
-              <details v-for="item in rows(faqs.data.value)" :key="item.id"><summary>{{ item.title }}</summary><p class="prewrap">{{ item.answer }}</p></details>
-            </LoadState>
-          </aside>
-        </div>
-      </template>
-      <Pager v-model:page="page" :result="list.data.value"/>
+            </article>
+          </LoadState>
+        </template>
+        <template v-else>
+          <div class="columns qa-columns">
+            <section>
+              <div class="split section-head"><h2>课程提问</h2><button class="button primary" @click="ask = true"><Plus :size="17"/>我要提问</button></div>
+              <div class="toolbar question-filters">
+                <button v-for="[key,label] in [['','全部'],['PENDING','待回复'],['ANSWERED','已回复']]" :key="key" :aria-pressed="status===key" @click="filterQuestions(key)">{{ label }}</button>
+              </div>
+              <LoadState :busy="list.busy.value" :error="list.error.value" :empty="!rows(list.data.value).length && !detailId" message="还没有课程提问" @retry="list.load">
+                <MotionCollapse :open="!!(detailId && !rows(list.data.value).some(item => String(item.id) === detailId))">
+                  <div class="question-detail">
+                    <LoadState :busy="detail.busy.value" :error="detail.error.value" @retry="detail.load">
+                      <div class="split"><h3>{{ detail.data.value?.title }}</h3><button class="text-button" @click="closeDetail">收起</button></div>
+                      <QuestionBody v-if="current" :key="current.id" :question="current"/>
+                    </LoadState>
+                  </div>
+                </MotionCollapse>
+                <div v-for="item in rows(list.data.value)" :key="item.id" class="question-item">
+                  <RouterLink class="line split question-row" :aria-expanded="detailId === String(item.id)" :to="link('qa', detailId === String(item.id) ? {} : { question: item.id })">
+                    <div><h3>{{ item.title }}</h3><p class="muted">{{ item.authorName }} · {{ timeLabel(item.createdAt) }} <template v-if="item.attachments?.length"> · {{ item.attachments.length }} 个附件</template></p></div>
+                    <span class="pill" :class="{ answered: item.status === 'ANSWERED' }">{{ item.status === 'ANSWERED' ? '已回复' : '待回复' }}</span>
+                  </RouterLink>
+                  <MotionCollapse :open="detailId === String(item.id)">
+                    <div class="question-detail">
+                      <LoadState :busy="detail.busy.value" :error="detail.error.value" @retry="detail.load">
+                        <QuestionBody v-if="current" :key="current.id" :question="current"/>
+                      </LoadState>
+                    </div>
+                  </MotionCollapse>
+                </div>
+              </LoadState>
+            </section>
+            <aside class="faq">
+              <h2 class="toolbar"><MessageCircle :size="19"/>常见答疑</h2>
+              <LoadState :busy="faqs.busy.value" :error="faqs.error.value" :empty="!rows(faqs.data.value).length" message="暂无常见答疑" @retry="faqs.load">
+                <details v-for="item in rows(faqs.data.value)" :key="item.id"><summary>{{ item.title }}</summary><p class="prewrap">{{ item.answer }}</p></details>
+              </LoadState>
+            </aside>
+          </div>
+        </template>
+        <Pager v-model:page="page" :result="list.data.value"/>
+      </div>
     </div>
-    <nav v-if="tab !== 'qa'" class="folders bottom-folders" aria-label="内容分类">
+    <nav v-panel-motion="list.busy.value" v-if="tab !== 'qa'" class="folders bottom-folders" aria-label="内容分类">
       <template v-if="tab === 'assignments'">
         <RouterLink v-for="[key, label] in [['INDIVIDUAL','个人作业'],['GROUP','小组作业']]" :key="key" class="sand" :class="{ active: assignmentType === key }" :to="link('assignments', { type: key })">{{ label }}</RouterLink>
       </template>

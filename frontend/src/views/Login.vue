@@ -6,10 +6,15 @@ import { workspaces } from '../roles'
 import AzhuMascot from '../AzhuMascot.vue'
 import { api, demoEnabled, post, session, setAccount } from '../api'
 import { rows, useAction, useLoad } from '../shared'
+import { dismissDialog } from '../motion'
 const router = useRouter()
 const route = useRoute()
 const schoolId = ref('')
 const help = ref(null)
+function closeHelp() {
+  const dialog = help.value
+  dismissDialog(dialog, () => dialog.close())
+}
 const studentKey = 'deep-learning-stid'
 const stid = ref('')
 try { stid.value = localStorage.getItem(studentKey) || '' } catch { /* Storage may be disabled. */ }
@@ -132,10 +137,10 @@ function demoLogin() {
         <button v-else class="demo" :disabled="saving" @click="setAccount(null); router.replace({ path: '/login', query: { next: route.query.next } })">返回登录</button>
       </section>
     </div>
-    <dialog ref="help" aria-labelledby="help-title">
+    <dialog ref="help" class="login-help" aria-labelledby="help-title" @cancel.prevent="closeHelp">
       <h2 id="help-title">忘记密码？</h2>
       <p>请联系学校管理员重置密码。</p>
-      <button class="submit" @click="help.close()">关闭</button>
+      <button class="submit" @click="closeHelp">关闭</button>
     </dialog>
   </main>
 </template>

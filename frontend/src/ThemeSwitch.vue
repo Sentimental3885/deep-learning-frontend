@@ -2,13 +2,37 @@
 import { syncFrameMedia } from './theme.js'
 import { ref } from 'vue'
 const dark = ref(document.documentElement.dataset.theme === 'dark')
-function toggle() {
+function applyTheme() {
   dark.value = !dark.value
   const theme = dark.value ? 'dark' : 'light'
   document.documentElement.dataset.theme = theme
   document.querySelectorAll('iframe[data-themed]').forEach(syncFrameMedia)
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark.value ? '#111c2c' : '#f4f5f8')
   try { localStorage.setItem('dl-theme',theme) } catch { /* private browsing */ }
+}
+let transition
+function toggle(event) {
+  const root = document.documentElement
+  if (!document.startViewTransition || root.dataset.pageMotion ||
+      matchMedia('(prefers-reduced-motion: reduce)').matches) return applyTheme()
+  const box = event.currentTarget.getBoundingClientRect()
+  const x = box.left + box.width / 2
+  const y = box.top + box.height / 2
+  const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+  transition?.skipTransition()
+  root.style.setProperty('--light-origin', x + 'px ' + y + 'px')
+  root.style.setProperty('--light-radius', Math.ceil(radius) + 'px')
+  root.toggleAttribute('data-light-motion', true)
+  const current = document.startViewTransition(applyTheme)
+  transition = current
+  current.ready.catch(() => {})
+  current.finished.finally(() => {
+    if (transition !== current) return
+    transition = null
+    root.removeAttribute('data-light-motion')
+    root.style.removeProperty('--light-origin')
+    root.style.removeProperty('--light-radius')
+  })
 }
 </script>
 <template>
@@ -56,8 +80,10 @@ svg { width:100%; border-radius:30px; filter:drop-shadow(0 2px 3px #10274426) }
 [aria-checked=true] .orb { transform:translateX(60px) }
 [aria-checked=true] .clouds { transform:translateY(24px) }
 @media(prefers-reduced-motion:no-preference) {
-  .orb,.clouds { transition:transform .52s cubic-bezier(.25,.85,.27,1.08) }
-  .night { transition:opacity .38s }
+  .orb,.clouds { transition:transform .34s cubic-bezier(.25,.85,.27,1.06) }
+  .night { transition:opacity var(--motion-panel) }
+  button.day-night { transition: scale var(--motion-fast) var(--ease-standard); }
+  button.day-night:active { scale:.95; }
 }
 @media(max-width:780px){button.day-night{width:60px}}
 </style>

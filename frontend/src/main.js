@@ -8,6 +8,9 @@ import { readerEnabled, session } from './api'
 import './styles.css'
 import './theme.css'
 import './staff.css'
+import './motion.css'
+import { installPageMotion } from './motion'
+import { rememberCoursePosition, restorePosition } from './scroll'
 import { redirectFor } from './roles'
 
 const routes = [
@@ -35,13 +38,15 @@ const routes = [
 const router = createRouter({
   history: createWebHashHistory(),
   routes,
-  scrollBehavior: (to, from) => to.path === from.path ? undefined : { top: 0 },
+  scrollBehavior: restorePosition,
 })
 function sessionRedirect(to) {
   if (to.path === '/reader' && !readerEnabled) return '/'
   return redirectFor(to, session.account?.user)
 }
 router.beforeEach(sessionRedirect)
+router.afterEach(rememberCoursePosition)
+installPageMotion(router)
 watch(() => [session.account?.user?.userId, session.account?.user?.role, session.account?.user?.mustChangePassword], () => {
   const current = router.currentRoute.value
   const redirect = sessionRedirect(current)

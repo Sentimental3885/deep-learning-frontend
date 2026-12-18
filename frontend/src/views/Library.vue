@@ -31,7 +31,8 @@ function target(item) {
       <select v-model="kind" aria-label="搜索范围"><option value="">全部</option><option value="COURSE">课程</option><option value="ASSIGNMENT">作业</option></select>
       <button class="button primary"><Search :size="17"/>搜索</button>
     </form>
-    <LoadState :busy="busy" :error="error" :empty="!rows(data).length" message="没有找到匹配的课程或作业" @retry="load">
+    <LoadState :busy="busy" :error="error" :retain="rows(data).length > 0" skeleton="load-lines"
+      :empty="!rows(data).length" message="没有找到匹配的课程或作业" @retry="load">
       <RouterLink v-for="item in rows(data)" :key="item.type + '-' + item.id" :to="target(item)" class="line split question-row">
         <span class="toolbar"><BookOpen :size="18"/> {{ titleOf(item) }}</span>
         <span class="toolbar muted">{{ item.type === 'ASSIGNMENT' ? '作业' : '课程' }} <ArrowUpRight :size="17"/></span>

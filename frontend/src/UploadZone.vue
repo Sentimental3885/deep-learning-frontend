@@ -1,4 +1,5 @@
 <script setup>
+import FeedbackList from './FeedbackList.vue'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Check, FileText, Upload, X } from 'lucide-vue-next'
 import { removeDraft, requestId, upload } from './api'
@@ -189,7 +190,7 @@ onBeforeUnmount(() => {
     </div>
     <input ref="picker" class="sr-only" type="file" tabindex="-1" aria-label="选择附件" :accept="accept" :multiple="limit > 1" @change="pick">
     <small class="muted">PDF、Office、ZIP 或图片，单个文件不超过 20 MB</small>
-    <div v-if="fileRows.length" class="upload-files">
+    <FeedbackList class="upload-files">
       <div v-for="file in fileRows" :key="file.key" class="upload-file-row" :data-phase="file.phase">
         <div class="upload-file-icon" aria-hidden="true"><FileText :size="19"/></div>
         <div class="upload-file-content">
@@ -207,7 +208,7 @@ onBeforeUnmount(() => {
         </div>
         <button type="button" class="icon-button" :disabled="disabled || pending" :aria-label="'移除 ' + file.filename" @click="remove(file)"><X :size="17"/></button>
       </div>
-    </div>
+    </FeedbackList>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <button v-if="queued.length && !pending" type="button" class="button" :disabled="disabled" @click="transferQueue()">重试剩余附件（{{ queued.length }}）</button>
   </div>

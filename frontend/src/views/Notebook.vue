@@ -1,5 +1,6 @@
 <script setup>
 import ThemeSwitch from '../ThemeSwitch.vue'
+import { vPanelMotion, vReveal } from '../motion'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, BookOpen, ListTree, Plus, Save, Star } from 'lucide-vue-next'
@@ -100,10 +101,10 @@ function jump(row) {
   <div class="notebook-editor">
     <header class="notebook-top split">
       <div class="toolbar"><RouterLink to="/learning/notebooks" class="button"><ArrowLeft :size="17"/>返回笔记本</RouterLink><span class="toolbar"><BookOpen :size="19"/>{{ books.data.value?.courseName ?? '课程笔记本' }}</span></div>
-      <div class="toolbar"><ThemeSwitch/><button class="button primary" :disabled="!dirty || saving" @click="save"><Save :size="17"/>保存笔记</button></div>
+      <div class="toolbar"><ThemeSwitch/><button class="button primary" :aria-busy="saving && dirty" :disabled="!dirty || saving" @click="save"><Save :size="17"/>保存笔记</button></div>
     </header>
     <div class="notebook-workspace">
-      <aside class="note-sidebar">
+      <aside v-reveal="side" class="note-sidebar">
         <nav class="segment" aria-label="笔记导航"><button :class="{ active: side === 'list' }" @click="side = 'list'">目录</button><button :class="{ active: side === 'outline' }" @click="side = 'outline'"><ListTree :size="16"/>大纲</button></nav>
         <template v-if="side === 'list'">
           <button class="button" @click="creating = true; actionError = ''"><Plus :size="17"/>新建笔记</button>
@@ -126,12 +127,15 @@ function jump(row) {
             <input v-model="draft.title" class="note-title" aria-label="笔记标题" :disabled="saving">
             <button class="icon-button" :aria-label="draft.starred ? '取消星标' : '标为星标'" :aria-pressed="draft.starred" :disabled="saving" @click="draft.starred = !draft.starred"><Star :size="22" :fill="draft.starred ? '#f0bc52' : 'none'"/></button>
           </div>
-          <nav class="segment" aria-label="笔记模式"><button v-for="[key,label] in modes" :key="key" :class="{ active: mode === key }" @click="mode = key">{{ label }}</button></nav>
+          <nav v-panel-motion class="segment" aria-label="笔记模式"><button v-for="[key,label] in modes" :key="key" :class="{ active: mode === key }" @click="mode = key">{{ label }}</button></nav>
           <div class="note-content" :class="{ 'note-split': mode === 'split' }">
-            <textarea v-if="mode !== 'read'" ref="editor" v-model="draft.content" :class="{ source: mode === 'source' || mode === 'split' }" :disabled="saving" aria-label="笔记正文" placeholder="写下你的笔记，支持 Markdown"/>
+            <textarea v-show="mode !== 'read'" ref="editor" v-model="draft.content" :class="{ source: mode === 'source' || mode === 'split' }" :disabled="saving" aria-label="笔记正文" placeholder="写下你的笔记，支持 Markdown"/>
             <article v-if="mode === 'read' || mode === 'split'" ref="preview" class="prose" v-html="markdown(draft.content)"/>
           </div>
-          <footer class="split note-footer"><span>{{ wordCount }} 字</span><span>{{ dirty ? '有未保存的修改' : feedback || timeLabel(note.data.value?.updatedAt) }}</span></footer>
+          <footer class="split note-footer">
+            <span>{{ wordCount }} 字</span>
+            <span role="status" :class="{ 'note-saved': !dirty && feedback }">{{ dirty ? (saving ? '正在保存…' : '有未保存的修改') : feedback || timeLabel(note.data.value?.updatedAt) }}</span>
+          </footer>
         </LoadState>
       </main>
     </div>

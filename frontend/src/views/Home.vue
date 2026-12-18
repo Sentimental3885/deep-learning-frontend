@@ -4,8 +4,11 @@ import { ArrowRight, CalendarDays, ChevronDown } from 'lucide-vue-next'
 import PrintedStat from '../PrintedStat.vue'
 import AzhuMascot from '../AzhuMascot.vue'
 import CalendarDatePicker from '../CalendarDatePicker.vue'
+import FeedbackList from '../FeedbackList.vue'
 import HomeDayTasks from '../HomeDayTasks.vue'
+import MotionCollapse from '../MotionCollapse.vue'
 import WeekButtons from '../WeekButtons.vue'
+import { vTaskFeedback } from '../motion'
 import { useTodos, priorities, localTime } from '../todos'
 import { Bell } from 'lucide-vue-next'
 import { get } from '../api'
@@ -32,7 +35,7 @@ const { data: overdueDays } = useLoad(week, async () => {
 })
 const loadingDates = computed(() => viewingHomeWeek.value ? busy.value : calendarBusy.value)
 const {list:dayTodos, pending, due, busy:dayTodosBusy,error:dayTodosError,load:loadDayTodos,
-  saving,actionError,toggle:changeTodo,remind}=useTodos()
+  saving,changing,actionError,toggle:changeTodo,remind}=useTodos()
 const todoErrorSource = ref('')
 const days = computed(() => {
   const source = loadingDates.value ? [] : viewingHomeWeek.value ? data.value?.days ?? [] : calendarDays.value
@@ -185,14 +188,14 @@ const target = task => assignmentTarget(task, task.type === 'GROUP' ? 'tasks' : 
     <div v-for="todo in due" :key="todo.id" class="split line reminder">
       <div><strong>{{ todo.content }}</strong><p class="muted">{{ priorities[todo.meta.priority] }} · {{ localTime(todo.time).replace('T',' ') }} {{ todo.meta.tags.map(tag=>'#'+tag).join(' ') }}</p></div>
       <div class="toolbar">
-        <button class="button primary" :disabled="saving" @click="toggle(todo,'reminder')">完成</button>
+        <button class="button primary" :disabled="saving" :aria-busy="changing===todo.id" @click="toggle(todo,'reminder')">完成</button>
         <button class="button" :disabled="saving" @click="todoErrorSource='reminder';remind(todo,true)">10 分钟后提醒</button>
         <button class="text-button" :disabled="saving" @click="todoErrorSource='reminder';remind(todo,false)">关闭本次</button>
       </div>
     </div>
   </section>
   <p v-if="dayTodosError" class="error">待办提醒读取失败。<button class="text-button" @click="loadDayTodos">重试</button></p>
-  <p v-if="actionError && (!todoErrorSource || todoErrorSource==='reminder')" class="error">{{ actionError }}</p>
+  <p v-if="actionError && (!todoErrorSource || todoErrorSource==='reminder')" class="error" role="alert">{{ actionError }}</p>
   <section class="card week-card home-list ruled-list" aria-labelledby="week-title">
     <div class="page-head split">
       <h1 id="week-title">本周课业</h1>
@@ -225,9 +228,11 @@ const target = task => assignmentTarget(task, task.type === 'GROUP' ? 'tasks' : 
         <button class="button" type="button" @click="loadCalendar">重试</button>
       </div>
     </div>
-    <HomeDayTasks v-if="selectedDate" :date="selectedDate" :week="week" :home="data"
-      :todos="dayTodos" :todos-busy="dayTodosBusy" :todos-error="dayTodosError" :saving="saving" :action-error="todoErrorSource === 'day' ? actionError : ''"
-      @close="closeDay" @toggle="toggle($event, 'day')" @retry-todos="loadDayTodos"/>
+    <MotionCollapse :open="!!selectedDate">
+      <HomeDayTasks :date="selectedDate" :week="week" :home="data"
+        :changing="changing" :todos="dayTodos" :todos-busy="dayTodosBusy" :todos-error="dayTodosError" :saving="saving" :action-error="todoErrorSource === 'day' ? actionError : ''"
+        @close="closeDay" @toggle="toggle($event, 'day')" @retry-todos="loadDayTodos"/>
+    </MotionCollapse>
   </section>
   <Teleport to="body">
     <Transition name="day-preview">
@@ -246,7 +251,7 @@ const target = task => assignmentTarget(task, task.type === 'GROUP' ? 'tasks' : 
     </Transition>
   </Teleport>
   <CalendarDatePicker v-if="pickerOpen" :anchor="pickerAnchor" :selected="selectedDate" @pick="selectDate" @close="closePicker"/>
-  <LoadState :busy="busy" :error="error" @retry="load">
+  <LoadState skeleton="load-lines" :busy="busy" :error="error" @retry="load">
     <div class="columns home-columns">
       <section class="card padded home-list ruled-list deadlines" :class="{ 'has-deadlines': hasDeadlines }">
         <header class="section-head deadline-heading">
@@ -285,8 +290,8 @@ const target = task => assignmentTarget(task, task.type === 'GROUP' ? 'tasks' : 
           <template v-else>
             <ul class="home-tasks-list">
               <li v-for="todo in visibleTodos" :key="todo.id">
-                <label class="home-task" :class="{ 'is-complete': todo.completed }">
-                  <input type="checkbox" :checked="todo.completed" :disabled="saving || !todo.meta" @click.prevent="toggle(todo)">
+                <label v-task-feedback="todo.completed" :aria-busy="changing===todo.id" class="home-task" :class="{ 'is-complete': todo.completed }">
+                  <input type="checkbox" :checked="todo.completed" :aria-disabled="saving" :disabled="!todo.meta" @click.prevent="toggle(todo)">
                   <span class="home-task-text">{{ todo.content }}<small v-if="todo.meta?.at && !todo.meta.dismissed && (!todo.completed || todo.meta.previous)"> · {{ todo.meta.previous?'下次 ' : '' }}{{ timeLabel(todo.time) }}</small></span>
                 </label>
               </li>
@@ -335,11 +340,11 @@ const target = task => assignmentTarget(task, task.type === 'GROUP' ? 'tasks' : 
     <p v-if="actionError && todoErrorSource === 'stat'" class="error" role="alert">{{ actionError }}</p>
     <LoadState :busy="detailBusy" :error="detailError" :empty="!detailItems.length" :message="'暂无' + statLabel + (activeStat === 'incompleteTodo' ? '事项' : '作业')" @retry="loadDetail">
       <div class="stat-detail-list">
-        <template v-if="activeStat === 'incompleteTodo'">
-          <label v-for="todo in detailItems" :key="todo.id" class="check line">
+        <FeedbackList v-if="activeStat === 'incompleteTodo'">
+          <label v-for="todo in detailItems" :key="todo.id" class="check line" :aria-busy="changing===todo.id">
             <input type="checkbox" :checked="todo.completed" :disabled="saving" @click.prevent="toggle(todo, 'stat')">{{ todo.content }}
           </label>
-        </template>
+        </FeedbackList>
         <div v-else v-for="item in detailItems" :key="item.offeringId + ':' + (item.assignmentId ?? item.id)" class="line split">
           <div>
             <h3>{{ titleOf(item) }}</h3>

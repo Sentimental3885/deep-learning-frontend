@@ -70,8 +70,11 @@ export function useTodos(enabled=()=>true) {
     const result=await patch('/learning/todos/'+todo.id,{completed})
     Object.assign(data.value.find(t=>t.id===todo.id) || {},result.todo)
   }
-  function toggle(todo) {
-    return run(async()=>{
+  const changing = ref(null)
+  async function toggle(todo) {
+    if (saving.value) return false
+    changing.value = todo.id
+    const ok = await run(async()=>{
       const meta={...todo.meta}
       const completing=!todo.completed
       if(meta.at){
@@ -88,6 +91,8 @@ export function useTodos(enabled=()=>true) {
       await update(todo,completing)
       if(meta.at) save(todo.id,meta)
     })
+    changing.value = null
+    return ok
   }
   function remind(todo,later) {
     return run(()=>{
@@ -142,5 +147,5 @@ export function useTodos(enabled=()=>true) {
     window.removeEventListener('storage',sync)
     window.removeEventListener('focus',tick)
   })
-  return {list,pending,due,busy,error,load,toggle,store,remind,saving,actionError}
+  return {list,pending,due,busy,error,load,changing,toggle,store,remind,saving,actionError}
 }

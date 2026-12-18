@@ -1,4 +1,6 @@
 <script setup>
+import FeedbackList from '../FeedbackList.vue'
+import { vPanelMotion } from '../motion'
 import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { ArrowLeft, CheckCircle2, FolderOpen, Plus, Upload, Users } from 'lucide-vue-next'
@@ -126,7 +128,10 @@ async function submitFinal() {
   })
   if (result) {
     dialog.value = ''
-    if (isGroup.value && panel.value === 'formal') await router.replace(viewLink('final'))
+    if (isGroup.value && panel.value === 'formal') {
+      const message = success.value
+      if (!await router.replace(viewLink('final'))) success.value = message
+    }
   }
 }
 async function addTask() {
@@ -174,7 +179,7 @@ const taskName = artifact => tasks.value.find(task => task.id === artifact.taskI
         <div class="toolbar"><Users :size="22"/><div><h3>{{ group.name }}</h3><p class="muted">组长 {{ person(group.members?.find(member => idOf(member) === group.leaderUserId)) }} · {{ group.completedTasks }} / {{ group.totalTasks }} 项分工已完成 · {{ statusText(group.submissionStatus) }}</p></div></div>
         <button v-if="leader && group.members?.length > 1" class="button" @click="dialog = 'leader'; actionError = ''">移交组长</button>
       </div>
-      <nav v-if="isGroup" class="folders" aria-label="小组作业操作">
+      <nav v-panel-motion="work.busy.value" v-if="isGroup" class="folders" aria-label="小组作业操作">
         <RouterLink v-for="[key,label,color] in [['tasks','小组分工','sand'],['shared','共享空间','sage'],['final','总提交','lilac']]" :key="key" :to="viewLink(key)" :class="[color, { active: panel === key || key === 'final' && panel === 'formal' }]">{{ key === 'final' && !leader ? '提交记录' : label }}</RouterLink>
       </nav>
       <LoadState :busy="work.busy.value" :error="work.error.value" @retry="work.load">
@@ -214,11 +219,14 @@ const taskName = artifact => tasks.value.find(task => task.id === artifact.taskI
             <button class="button primary" :disabled="!owned.length" @click="dialog = 'share'; sharedTask = owned[0].id; actionError = ''"><Upload :size="17"/>上传成果</button>
           </div>
           <p v-if="!owned.length" class="muted">分配给自己的任务可上传成果。</p>
-          <LoadState :busy="artifactChoices.busy.value" :error="artifactChoices.error.value" :empty="!artifacts.length" message="暂无共享成果" @retry="artifactChoices.load">
-            <div v-for="artifact in artifacts" :key="artifact.id" class="artifact">
-              <p class="muted">{{ taskName(artifact) }} · {{ person(group.members?.find(member => idOf(member) === artifact.uploaderUserId)) }} · {{ timeLabel(artifact.createdAt) }}</p>
-              <AttachmentList :files="artifact.attachment ? [artifact.attachment] : []" context="GROUP_ARTIFACT" :record-id="artifact.id"/>
-            </div>
+          <LoadState :busy="artifactChoices.busy.value && !artifacts.length" :error="artifactChoices.error.value" @retry="artifactChoices.load">
+            <FeedbackList :inert="artifactChoices.busy.value" :aria-busy="artifactChoices.busy.value">
+              <div v-for="artifact in artifacts" :key="artifact.id" class="artifact">
+                <p class="muted">{{ taskName(artifact) }} · {{ person(group.members?.find(member => idOf(member) === artifact.uploaderUserId)) }} · {{ timeLabel(artifact.createdAt) }}</p>
+                <AttachmentList :files="artifact.attachment ? [artifact.attachment] : []" context="GROUP_ARTIFACT" :record-id="artifact.id"/>
+              </div>
+            </FeedbackList>
+            <LoadState v-if="!artifacts.length" empty message="暂无共享成果"/>
           </LoadState>
           <Pager v-model:page="artifactPage" :result="artifactChoices.data.value"/>
         </section>
@@ -279,26 +287,26 @@ const taskName = artifact => tasks.value.find(task => task.id === artifact.taskI
     <form class="form" @submit.prevent="addTask">
       <label>任务名称<input v-model.trim="taskTitle" required></label>
       <label>负责人<select v-model="assignee" required><option value="" disabled>选择组员</option><option v-for="member in group.members" :key="idOf(member)" :value="idOf(member)">{{ person(member) }}</option></select></label>
-      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :disabled="saving || !taskTitle.trim()">保存分工</button>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :aria-busy="saving" :disabled="saving || !taskTitle.trim()">保存分工</button>
     </form>
   </Modal>
   <Modal v-if="dialog === 'leader'" title="移交组长" :locked="saving" @close="closeDialog">
     <form class="form" @submit.prevent="transfer">
       <p>移交后，新组长负责调整分工和总提交。</p>
       <label>新组长<select v-model="leaderId" required><option value="" disabled>选择组员</option><option v-for="member in group.members?.filter(item => idOf(item) !== myId)" :key="idOf(member)" :value="idOf(member)">{{ person(member) }}</option></select></label>
-      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :disabled="saving">确认移交</button>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :aria-busy="saving" :disabled="saving">确认移交</button>
     </form>
   </Modal>
   <Modal v-if="dialog === 'share'" title="上传阶段成果" :locked="saving || sharedPending" @close="closeDialog">
     <form class="form" @submit.prevent="share">
       <label>对应任务<select v-model="sharedTask" required><option v-for="task in owned" :key="task.id" :value="task.id">{{ task.title }}</option></select></label>
       <UploadZone v-model="sharedFiles" v-model:pending="sharedPending" :limit="1" :disabled="saving"/>
-      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :disabled="saving || sharedPending || !sharedFiles.length">上传到共享空间</button>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :aria-busy="saving" :disabled="saving || sharedPending || !sharedFiles.length">上传到共享空间</button>
     </form>
   </Modal>
   <Modal v-if="dialog === 'submit'" title="确认提交作业" :locked="saving" @close="closeDialog">
     <p>提交后将生成正式记录。请确认说明和附件已核对。</p>
     <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
-    <button class="button primary" :disabled="saving" @click="submitFinal">{{ saving ? '正在提交…' : '确认提交' }}</button>
+    <button class="button primary" :aria-busy="saving" :disabled="saving" @click="submitFinal">{{ saving ? '正在提交…' : '确认提交' }}</button>
   </Modal>
 </template>

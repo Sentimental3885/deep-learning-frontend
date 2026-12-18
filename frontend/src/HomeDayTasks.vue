@@ -1,4 +1,6 @@
 <script setup>
+import FeedbackList from './FeedbackList.vue'
+import { vTaskFeedback } from './motion'
 import { computed } from 'vue'
 import { ArrowRight, X } from 'lucide-vue-next'
 import { get } from './api'
@@ -8,6 +10,7 @@ const props = defineProps({
   date: { type: String, required: true },
   week: { type: String, required: true },
   home: Object,
+  changing: [Number, String],
   todos: Array,
   todosBusy: Boolean,
   todosError: String,
@@ -110,15 +113,19 @@ const undatedTodos = computed(() => props.todos.filter(todo => !todoDate(todo) &
         <LoadState :busy="todosBusy" :error="todosError" @retry="emit('retry-todos')">
           <template v-if="datedTodos.length">
             <h4>当天的个人待办</h4>
-            <label v-for="todo in datedTodos" :key="todo.id" class="check todo-short" :class="{ done: todo.completed }">
-              <input type="checkbox" :checked="todo.completed" :disabled="saving" @click.prevent="emit('toggle', todo)"> {{ todo.content }} <small v-if="todo.meta?.at">{{ todo.meta.previous?'下次 ':'' }}{{ new Date(todo.time).toTimeString().slice(0,5) }}</small>
-            </label>
+            <FeedbackList>
+              <label v-for="todo in datedTodos" :key="todo.id" v-task-feedback="todo.completed" :aria-busy="changing===todo.id" class="check todo-short" :class="{ done: todo.completed }">
+                <input type="checkbox" :checked="todo.completed" :aria-disabled="saving" @click.prevent="emit('toggle', todo)"> {{ todo.content }} <small v-if="todo.meta?.at">{{ todo.meta.previous?'下次 ':'' }}{{ new Date(todo.time).toTimeString().slice(0,5) }}</small>
+              </label>
+            </FeedbackList>
           </template>
           <template v-if="undatedTodos.length">
             <h4>未安排日期的待办</h4>
-            <label v-for="todo in undatedTodos" :key="todo.id" class="check todo-short">
-              <input type="checkbox" :checked="todo.completed" :disabled="saving" @click.prevent="emit('toggle', todo)"> {{ todo.content }}
-            </label>
+            <FeedbackList>
+              <label v-for="todo in undatedTodos" :key="todo.id" v-task-feedback="todo.completed" :aria-busy="changing===todo.id" class="check todo-short">
+                <input type="checkbox" :checked="todo.completed" :aria-disabled="saving" @click.prevent="emit('toggle', todo)"> {{ todo.content }}
+              </label>
+            </FeedbackList>
           </template>
           <RouterLink class="text-link day-todo-link" to="/learning/todos">查看全部待办 <ArrowRight :size="15" aria-hidden="true"/></RouterLink>
         </LoadState>

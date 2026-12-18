@@ -1,9 +1,11 @@
 <script setup>
+import FeedbackList from './FeedbackList.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { BookOpen, CalendarDays, House, MessageSquare, Newspaper, PanelLeft, Search } from 'lucide-vue-next'
+import { PanelLeft, Search } from 'lucide-vue-next'
 import { workspaces } from './roles'
 import AzhuMascot from './AzhuMascot.vue'
+import StudentNavigation from './StudentNavigation.vue'
 import StudentProfile from './StudentProfile.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
 import AssistantLauncher from './AssistantLauncher.vue'
@@ -44,17 +46,11 @@ const { data: notices, busy: loadingNotices, error: noticeError, load: loadNotic
 )
 const student = computed(() => account.value?.user?.role === 3)
 const workspace = computed(() => workspaces[account.value?.user?.role] ?? workspaces[3])
-const nav = [
-  { to: '/', label: '学习乐园', icon: House },
-  { to: '/courses', label: '我的课程', icon: BookOpen },
-  { to: '/learning/calendar', label: '个人学习中心', icon: CalendarDays },
-  ...(readerEnabled ? [{ to: '/reader', label: '外刊学习助手', icon: Newspaper }] : []),
-  { to: '/forum', label: '学习论坛', icon: MessageSquare },
-]
-function current(to) {
-  if (to === '/') return route.path === '/'
-  if (to === '/courses') return route.path.startsWith('/courses') || route.path === '/timetable'
-  return route.path.startsWith(to.split('/').slice(0, 2).join('/'))
+const desktopQuery = window.matchMedia(readerEnabled ? '(min-width: 90em)' : '(min-width: 80em)')
+const desktopNav = ref(desktopQuery.matches)
+function syncNavigationLayout() {
+  desktopNav.value = desktopQuery.matches
+  closeNavigation()
 }
 function closeNavigation() {
   clearTimeout(navigationTimer)
@@ -105,10 +101,12 @@ function dismissNavigationOnEscape(event) {
   navigationToggle.value?.focus({ preventScroll: true })
 }
 onMounted(() => {
+  desktopQuery.addEventListener('change', syncNavigationLayout)
   document.addEventListener('pointerdown', dismissNavigationOnOutsidePress)
   document.addEventListener('keydown', dismissNavigationOnEscape)
 })
 onUnmounted(() => {
+  desktopQuery.removeEventListener('change', syncNavigationLayout)
   clearTimeout(navigationTimer)
   document.removeEventListener('pointerdown', dismissNavigationOnOutsidePress)
   document.removeEventListener('keydown', dismissNavigationOnEscape)
@@ -174,6 +172,7 @@ async function readNotice(notice) {
 async function markAll() {
   await run(async () => {
     const result = await put('/notifications/read-all')
+    for (const notice of rows(notices.value)) notice.readAt ||= new Date().toISOString()
     unreadVersion++
     unread.value = result?.unreadCount ?? 0
     if (page.value !== 1) page.value = 1
@@ -194,15 +193,17 @@ async function leave() {
     <RouterView/>
   </template>
   <div v-else class="app-shell" :class="{ 'staff-shell': !student }">
-    <header class="topbar">
+    <header class="topbar" :class="{ 'with-navigation': student && desktopNav }">
       <div class="brand-group">
-        <button v-if="student" ref="navigationToggle" class="icon-button nav-toggle" type="button" aria-label="导航菜单" aria-controls="app-navigation" :aria-expanded="navigationOpen" @click="toggleNavigation">
+        <button v-if="student && !desktopNav" ref="navigationToggle" class="icon-button nav-toggle" type="button" aria-label="导航菜单" aria-controls="app-navigation" :aria-expanded="navigationOpen" @click="toggleNavigation">
           <PanelLeft :size="19" aria-hidden="true"/>
         </button>
         <RouterLink :to="workspace.path" class="brand">
           <img src="/deep-learning-azhu.png" alt="Deep Learning 首页">
         </RouterLink>
+        <span v-if="student && desktopNav" class="header-term" :title="term">{{ term || '学生空间' }}</span>
       </div>
+      <StudentNavigation v-if="student && desktopNav"/>
       <div class="top-actions">
         <span v-if="account?.demo" class="demo-label">演示模式</span>
         <span v-if="!student" class="staff-identity">{{ workspace.title }} · {{ person(account?.user) }}</span>
@@ -213,7 +214,9 @@ async function leave() {
         <ThemeSwitch/>
         <button v-if="student" class="button notification" aria-label="通知" :aria-description="unread ? unread + ' 条未读' : undefined" @click="openNotices">
           <AzhuMascot mail class="notification-mascot"/>通知
-          <span v-if="unread" class="unread-dot" aria-hidden="true">{{ unread > 99 ? '99+' : unread }}</span>
+          <Transition name="badge">
+            <span v-if="unread" :key="unread" class="unread-dot" aria-hidden="true">{{ unread > 99 ? '99+' : unread }}</span>
+          </Transition>
         </button>
         <button class="avatar" :style="{ backgroundColor: profile.color }" :aria-label="displayName + '的账号菜单'" @click="active = 'account'">
           <img v-if="profile.avatar" class="profile-avatar-image" :src="profile.avatar" alt="">
@@ -221,30 +224,29 @@ async function leave() {
         </button>
       </div>
     </header>
-    <div v-if="student" class="edge-navigation" @pointerenter="enterNavigation" @pointerleave="leaveNavigation">
+    <div v-if="student && !desktopNav" class="edge-navigation" @pointerenter="enterNavigation" @pointerleave="leaveNavigation">
       <div class="nav-edge" aria-hidden="true"></div>
       <aside id="app-navigation" ref="navigationPanel" class="sidebar" :class="{ 'is-open': navigationOpen }" :inert="!navigationOpen" @focusout="leaveNavigationFocus">
         <p class="term">{{ term || '学生空间' }}</p>
-        <nav aria-label="主导航">
-          <RouterLink v-for="item in nav" :key="item.to" :to="item.to" :class="{ selected: current(item.to) }" :aria-current="current(item.to) ? 'page' : undefined" @click="closeNavigation">
-            <component :is="item.icon" :size="19" aria-hidden="true"/> {{ item.label }}
-          </RouterLink>
-        </nav>
+        <StudentNavigation @navigate="closeNavigation"/>
       </aside>
     </div>
     <main :class="route.path === '/reader' ? 'reading-space' : route.path === '/forum' ? 'forum-space' : 'main'"><RouterView :key="route.path === '/forum' ? profileKey + route.fullPath : (route.name ?? route.matched[0]?.path)"/></main>
     <AssistantLauncher v-if="student && route.path !== '/ai'" :quiet="Boolean(active) || navigationOpen"/>
     <Modal v-if="active === 'notices'" class="notice-mailbox" title="课间信箱" :locked="saving" @close="active = ''">
-      <div class="split mailbox-tools"><label class="check"><input v-model="unreadOnly" type="checkbox" :disabled="saving">仅看未读</label><button class="text-button" :disabled="!unread || saving" @click="markAll">全部标为已读</button></div>
+      <div class="split mailbox-tools"><label class="check"><input v-model="unreadOnly" type="checkbox" :disabled="saving">仅看未读</label><button class="text-button" :disabled="!unread || saving || loadingNotices" @click="markAll">全部标为已读</button></div>
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
-      <LoadState :busy="loadingNotices" :error="noticeError" :empty="!rows(notices).length" :message="unreadOnly ? '没有未读通知' : '暂无通知'" @retry="loadNotices">
-        <button v-for="(notice, index) in rows(notices)" :key="notice.id" class="notice-row" :class="{ 'mailbox-note': !notice.readAt && index === rows(notices).findIndex(item => !item.readAt) }" :disabled="saving" @click="readNotice(notice)">
-          <span class="mailbox-dot" :class="{ 'is-unread': !notice.readAt }" aria-hidden="true"></span>
-          <span class="mailbox-message">
-            <strong>{{ notice.title }}</strong>
-            <small>{{ timeLabel(notice.createdAt) }}<span v-if="!notice.readAt" class="sr-only"> · 未读</span></small>
-          </span>
-        </button>
+      <LoadState :busy="loadingNotices && !rows(notices).length" :error="noticeError" @retry="loadNotices">
+        <FeedbackList class="mailbox-list" :aria-busy="loadingNotices">
+          <button v-for="(notice, index) in rows(notices)" :key="notice.id" class="notice-row" :class="{ 'mailbox-note': !notice.readAt && index === rows(notices).findIndex(item => !item.readAt) }" :disabled="saving || loadingNotices" @click="readNotice(notice)">
+            <span class="mailbox-dot" :class="{ 'is-unread': !notice.readAt }" aria-hidden="true"></span>
+            <span class="mailbox-message">
+              <strong>{{ notice.title }}</strong>
+              <small>{{ timeLabel(notice.createdAt) }}<span v-if="!notice.readAt" class="sr-only"> · 未读</span></small>
+            </span>
+          </button>
+        </FeedbackList>
+        <LoadState v-if="!rows(notices).length" empty :message="unreadOnly ? '没有未读通知' : '暂无通知'"/>
       </LoadState>
       <Pager v-if="!loadingNotices && !saving" v-model:page="page" :result="notices"/>
     </Modal>

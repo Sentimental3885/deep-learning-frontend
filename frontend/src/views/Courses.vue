@@ -78,12 +78,14 @@ async function join() {
           {{ selectedTerm?.name ?? (terms.busy.value ? '正在读取学期…' : '暂无学期') }}
           <span class="term-chevron" aria-hidden="true"></span>
         </button>
-        <div v-show="termMenu" id="term-options" class="term-options" role="group" aria-label="学期选项">
-          <button v-for="term in terms.data.value" :key="term.id" type="button"
-            :aria-current="term.id === termId ? 'true' : undefined" @click="selectTerm(term.id)">
-            {{ term.name }}<span v-if="term.id === termId" aria-hidden="true">✓</span>
-          </button>
-        </div>
+        <Transition name="term-menu">
+          <div v-show="termMenu" :inert="!termMenu" id="term-options" class="term-options" role="group" aria-label="学期选项">
+            <button v-for="term in terms.data.value" :key="term.id" type="button"
+              :aria-current="term.id === termId ? 'true' : undefined" @click="selectTerm(term.id)">
+              {{ term.name }}<span v-if="term.id === termId" aria-hidden="true">✓</span>
+            </button>
+          </div>
+        </Transition>
       </div>
     </div>
     <div v-if="schedule" class="toolbar"><span class="muted">{{ weekLabel(week) }}</span><WeekButtons v-model="week"/></div>
@@ -93,7 +95,8 @@ async function join() {
     </div>
   </div>
   <p v-if="notice" class="good" role="status">{{ notice }}</p>
-  <LoadState :busy="terms.busy.value || busy" :error="terms.error.value || error" @retry="terms.error.value ? terms.load() : load()">
+  <LoadState :busy="terms.busy.value || busy" :error="terms.error.value || error"
+    :retain="!schedule && rows(data).length > 0" :skeleton="schedule ? 'load-lines' : 'course-grid'" @retry="terms.error.value ? terms.load() : load()">
     <template v-if="schedule">
       <p v-if="!days.some(day => day.slots.length)" class="card state">本周没有排课</p>
       <div v-else class="card timetable-scroll">
@@ -128,7 +131,7 @@ async function join() {
     <form class="form" @submit.prevent="join">
       <label>课程码<input v-model.trim="joinCode" placeholder="输入老师分享的课程码" required></label>
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
-      <button class="button primary" :disabled="saving">确认加入</button>
+      <button class="button primary" :aria-busy="saving" :disabled="saving">{{ saving ? '加入中…' : '确认加入' }}</button>
     </form>
   </Modal>
 </template>

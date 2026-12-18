@@ -1,10 +1,14 @@
 <script setup>
+import FeedbackList from './FeedbackList.vue'
+import { vTaskFeedback } from './motion'
 import { computed, ref } from 'vue'
 import { Bell, Plus, Repeat2, SlidersHorizontal } from 'lucide-vue-next'
 import { blank, cycles, localTime, priorities } from './todos'
+const emit = defineEmits(['saved'])
 const props=defineProps({todos:Object})
-const {list,pending,due,store,toggle,saving,actionError,busy,error,load}=props.todos
+const {list,pending,due,store,toggle,changing,saving,actionError,busy,error,load}=props.todos
 const form=ref(null)
+const reminderTime=ref()
 const filter=ref('全部')
 const tag=ref('')
 const priority=ref('')
@@ -28,10 +32,12 @@ async function submit(){
   if(!content.trim()) return
   if(cycle==='weekday' && [0,6].includes(new Date(at).getDay())){
     actionError.value='请选择周一至周五作为首次提醒日期。'
+    reminderTime.value.focus()
     return
   }
   if(await store(id,content.trim(),{at,cycle,priority,tags:[...new Set(tags.split(/[,，、\s#]+/).filter(Boolean))]})){
     form.value=null
+    emit('saved', id == null ? '已添加待办' : '待办设置已保存')
     if(id==null){filter.value='全部';tag.value='';search.value='';clearPriority()}
   }
 }
@@ -39,7 +45,7 @@ function clearPriority(){priority.value=''}
 </script>
 <template>
   <div class="toolbar board-head">
-    <strong>{{ pending.length }} 项未完成</strong>
+    <strong role="status">{{ pending.length }} 项未完成</strong>
     <small>已完成 {{ list.length-pending.length }} / {{ list.length }}</small>
     <button class="button primary" :disabled="saving||busy" @click="open()"><Plus :size="17"/>添加待办</button>
   </div>
@@ -49,23 +55,26 @@ function clearPriority(){priority.value=''}
     <select v-model="priority" aria-label="筛选重要程度"><option value="">全部重要程度</option><option v-for="(v,i) in priorities" :value="i" :key="v">{{ v }}</option></select>
     <select v-model="tag" aria-label="筛选标签"><option value="">全部标签</option><option v-for="v in tags" :key="v">{{ v }}</option></select>
   </div>
-  <p v-if="actionError && !form" class="error">{{ actionError }}</p>
-  <LoadState :busy="busy" :error="error" :empty="!visible.length" :message="list.length?'没有符合条件的待办':'还没有待办，添加一项开始。'" @retry="load">
-    <div class="line split task" v-for="todo in visible" :key="todo.id">
-      <div>
-        <label class="check"><input type="checkbox" :checked="todo.completed" :disabled="saving" @click.prevent="toggle(todo)"><strong :class="{done:todo.completed}">{{ todo.content }}</strong></label>
-        <div class="toolbar meta">
-          <span class="level" :data-level="todo.meta.priority">{{ priorities[todo.meta.priority] }}</span>
-          <span v-if="todo.meta.at" :class="{urgent:due.includes(todo)}"><Bell :size="14"/>
-            {{ todo.meta.snooze?'已推迟至':todo.meta.dismissed?'已关闭':todo.completed && todo.meta.previous?'下次':due.includes(todo)?'已到时':'' }}
-            {{ localTime(todo.time).replace('T',' ') }}
-          </span>
-          <span v-if="todo.meta.cycle!=='once'"><Repeat2 :size="14"/> {{ cycles[todo.meta.cycle] }}</span>
-          <button v-for="v in todo.meta.tags" :key="v" class="text-button" @click="tag=v">#{{ v }}</button>
+  <p v-if="actionError && !form" class="error" role="alert">{{ actionError }}</p>
+  <LoadState :busy="busy" :error="error" @retry="load">
+    <FeedbackList>
+      <div class="line split task" v-for="todo in visible" :key="todo.id">
+        <div>
+          <label v-task-feedback="todo.completed" class="check" :aria-busy="changing===todo.id"><input type="checkbox" :checked="todo.completed" :aria-disabled="saving" @click.prevent="toggle(todo)"><strong :class="{done:todo.completed}">{{ todo.content }}</strong></label>
+          <div class="toolbar meta">
+            <span class="level" :data-level="todo.meta.priority">{{ priorities[todo.meta.priority] }}</span>
+            <span v-if="todo.meta.at" :class="{urgent:due.includes(todo)}"><Bell :size="14"/>
+              {{ todo.meta.snooze?'已推迟至':todo.meta.dismissed?'已关闭':todo.completed && todo.meta.previous?'下次':due.includes(todo)?'已到时':'' }}
+              {{ localTime(todo.time).replace('T',' ') }}
+            </span>
+            <span v-if="todo.meta.cycle!=='once'"><Repeat2 :size="14"/> {{ cycles[todo.meta.cycle] }}</span>
+            <button v-for="v in todo.meta.tags" :key="v" class="text-button" @click="tag=v">#{{ v }}</button>
+          </div>
         </div>
+        <button class="icon-button" :aria-label="'设置 '+todo.content" title="编辑提醒、重要程度和标签" :disabled="saving" @click="open(todo)"><SlidersHorizontal :size="16"/></button>
       </div>
-      <button class="icon-button" :aria-label="'设置 '+todo.content" title="编辑提醒、重要程度和标签" :disabled="saving" @click="open(todo)"><SlidersHorizontal :size="16"/></button>
-    </div>
+    </FeedbackList>
+    <LoadState v-if="!visible.length" empty :message="list.length?'没有符合条件的待办':'还没有待办，添加一项开始。'"/>
   </LoadState>
   <Modal v-if="form" :title="form.id==null?'添加待办':'待办设置'" :locked="saving" @close="form=null">
     <form class="form" @submit.prevent="submit">
@@ -73,7 +82,7 @@ function clearPriority(){priority.value=''}
       <fieldset><legend>重要程度</legend><div class="toolbar">
         <button v-for="(v,i) in priorities" :key="v" type="button" class="level" :data-level="i" :aria-pressed="form.priority===i" @click="form.priority=i">{{ v }}</button>
       </div></fieldset>
-      <label>提醒时间<input type="datetime-local" v-model="form.at" :required="form.cycle!=='once'"></label>
+      <label>提醒时间<input ref="reminderTime" type="datetime-local" v-model="form.at" :required="form.cycle!=='once'"></label>
       <div class="toolbar">
         <button type="button" class="text-button" @click="quick(10)">10 分钟后</button>
         <button type="button" class="text-button" @click="quick(60)">1 小时后</button>
@@ -85,7 +94,7 @@ function clearPriority(){priority.value=''}
       <small v-if="list.find(t=>t.id===form.id)?.completed && form.at">更改提醒日期或周期后，这项待办将重新开启。</small>
       <small>使用本机时间。提醒设置保存在当前浏览器，到点或下次打开首页时显示。</small>
       <p v-if="actionError" role="alert" class="error">{{ actionError }}</p>
-      <button class="button primary" :disabled="saving||!form.content.trim()">保存待办</button>
+      <button class="button primary" :aria-busy="saving" :disabled="saving||!form.content.trim()">保存待办</button>
     </form>
   </Modal>
 </template>

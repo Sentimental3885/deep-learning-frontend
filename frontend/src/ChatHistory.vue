@@ -1,4 +1,5 @@
 <script setup>
+import MotionCollapse from './MotionCollapse.vue'
 import { computed, ref } from 'vue'
 import { Ellipsis, History, PencilLine, Pin, PinOff, Trash2, X } from 'lucide-vue-next'
 import { get, session } from './api'
@@ -89,11 +90,13 @@ function confirm() {
           <small>{{ timeLabel(item.updatedAt) }}</small>
         </button>
         <button class="more" :disabled="locked" :aria-label="'管理 '+title(item)" :aria-expanded="menu===item.id" @click.stop="menu=menu===item.id?null:item.id"><Ellipsis :size="18"/></button>
-        <div v-if="menu===item.id" class="actions">
-          <button @click="edit(item)"><PencilLine :size="16"/>重命名</button>
-          <button @click="pin(item)"><component :is="prefs[item.id]?.pin ? PinOff : Pin" :size="16"/>{{ prefs[item.id]?.pin ? '取消置顶' : '置顶' }}</button>
-          <button class="remove" @click="edit(item,true)"><Trash2 :size="16"/>删除</button>
-        </div>
+        <MotionCollapse :open="menu===item.id">
+          <div class="actions">
+            <button @click="edit(item)"><PencilLine :size="16"/>重命名</button>
+            <button @click="pin(item)"><component :is="prefs[item.id]?.pin ? PinOff : Pin" :size="16"/>{{ prefs[item.id]?.pin ? '取消置顶' : '置顶' }}</button>
+            <button class="remove" @click="edit(item,true)"><Trash2 :size="16"/>删除</button>
+          </div>
+        </MotionCollapse>
       </div>
       <p v-if="error" class="error">{{ error }} <button class="text-button" @click="refresh(!!cursor)">重试</button></p>
       <p v-else-if="busy" class="state">正在加载…</p>
@@ -131,7 +134,8 @@ header button,.record button { background:transparent; border:0; color:inherit }
 small { display:block; color:#65748e; margin-top:5px; font-size:12px }
 .history > small { padding:14px 18px; border-top:1px solid var(--line) }
 .more { height:34px; border-radius:10px }
-.actions { grid-column:1/-1; background:white; padding:5px; margin:0 6px 8px; border:1px solid var(--line); border-radius:12px; color:#192742; box-shadow:0 4px 14px #2236590b }
+.record > :deep(.motion-fold) { grid-column:1/-1 }
+.actions { background:white; padding:5px; margin:0 6px 8px; border:1px solid var(--line); border-radius:12px; color:#192742; box-shadow:0 4px 14px #2236590b }
 .actions button { padding:9px 12px; width:100%; border-radius:7px }
 .record .remove { color:#bf3535 }
 .danger { background:#b82c36; color:white; border:0 }
@@ -140,5 +144,14 @@ small { display:block; color:#65748e; margin-top:5px; font-size:12px }
   .history { display:none }
   .history.expanded { display:flex; position:absolute; inset:0; z-index:3 }
   header button { display:flex }
+}
+@media(max-width:800px) and (prefers-reduced-motion:no-preference) {
+  .history {
+    position:absolute; inset:0; z-index:3; translate:-16px; opacity:0; pointer-events:none;
+    transition:translate var(--motion-panel) var(--ease-standard), opacity var(--motion-normal),
+               display var(--motion-panel) allow-discrete;
+  }
+  .history.expanded { translate:0; opacity:1; pointer-events:auto }
+  @starting-style { .history.expanded { translate:-16px; opacity:0 } }
 }
 </style>

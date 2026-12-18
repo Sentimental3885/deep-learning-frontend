@@ -1,13 +1,16 @@
 <script setup>
+import { vPanelMotion } from '../motion'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, BookOpen, CalendarDays, CheckSquare, Grid2X2, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import LearningHeatmap from '../LearningHeatmap.vue'
 import WeekButtons from '../WeekButtons.vue'
+import ActionToasts from '../ActionToasts.vue'
 import TodoBoard from '../TodoBoard.vue'
 import { localTime, useTodos } from '../todos'
 import { get, post, put } from '../api'
 import { assignmentTarget, courseColor, minutesLabel, rows, thisWeek, timeLabel, today, titleOf, useAction, useLoad, weekDays, weekLabel } from '../shared'
+const toasts = ref()
 const route = useRoute()
 const router = useRouter()
 const sections = [['calendar', '一周计划', CalendarDays], ['heatmap', '学习热力图', Grid2X2], ['todos', '待办清单', CheckSquare], ['notebooks', '个人笔记', BookOpen]]
@@ -51,6 +54,7 @@ async function saveModal() {
       await router.push('/notebooks/' + result.id)
       return
     }
+    toasts.value?.show(modal.value === 'plan' ? '已添加作业计划' : '已保存个人日容量')
     modal.value = ''
     await load()
   })
@@ -63,7 +67,7 @@ function startPlan() {
 </script>
 <template>
   <div class="page-head split"><h1>个人学习中心</h1></div>
-  <nav class="segment learning-tabs" aria-label="个人学习中心板块">
+  <nav v-panel-motion="busy" class="segment learning-tabs" aria-label="个人学习中心板块">
     <RouterLink v-for="[key,label,icon] in sections" :key="key" :to="'/learning/' + key" :class="{ active: tab === key }"><component :is="icon" :size="17"/>{{ label }}</RouterLink>
   </nav>
   <section class="card padded">
@@ -79,7 +83,7 @@ function startPlan() {
 
     <p v-if="actionError && !modal" class="error" role="alert">{{ actionError }}</p>
     <LearningHeatmap v-if="tab === 'heatmap'"/>
-    <TodoBoard v-else-if="tab==='todos'" :todos="todos"/>
+    <TodoBoard v-else-if="tab==='todos'" :todos="todos" @saved="toasts.show($event)"/>
     <LoadState v-else :busy="busy" :error="error" @retry="load">
       <template v-if="tab === 'calendar'">
         <div class="calendar-scroll">
@@ -146,7 +150,8 @@ function startPlan() {
         </LoadState>
       </template>
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
-      <button class="button primary" :disabled="saving || (modal === 'notebook' && !notebook.offeringId)">保存</button>
+      <button class="button primary" :aria-busy="saving" :disabled="saving || (modal === 'notebook' && !notebook.offeringId)">保存</button>
     </form>
   </Modal>
+  <ActionToasts ref="toasts"/>
 </template>

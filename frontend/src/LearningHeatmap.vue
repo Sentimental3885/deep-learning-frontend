@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { Box, Grid2X2 } from 'lucide-vue-next'
 import { get } from './api'
+import { vReveal } from './motion'
 import { rows, shiftDay, thisWeek, today, useLoad, weekDays, weekdays } from './shared'
 
 const currentDate = today()
@@ -12,6 +13,19 @@ const monthLabels = weekStarts.map((date, index) => ({ month: date.slice(0, 7), 
 const selectedDate = ref(currentDate)
 const view3d = ref(false)
 const plot = ref()
+const preview = ref(null)
+function previewDay(event, day) {
+  if (event.pointerType === 'touch') return
+  const cell = event.currentTarget
+  if (event.type === 'focus' && !cell.matches(':focus-visible')) return
+  const area = cell.closest('.heatmap-scene').getBoundingClientRect()
+  const top = cell.querySelector('.heatmap-top').getBoundingClientRect()
+  preview.value = {
+    day,
+    left: (top.left + top.width / 2 - area.left) / area.width * 100 + '%',
+    bottom: (area.bottom - top.top) / area.height * 100 + '%',
+  }
+}
 const levels = [
   { min: 0, label: '0' },
   { min: 1, label: '1–29' },
@@ -88,7 +102,9 @@ function moveSelection(event) {
                     :tabindex="day.date === selectedDate ? 0 : -1" :aria-pressed="day.date === selectedDate"
                     :aria-current="day.date === currentDate ? 'date' : undefined"
                     :aria-label="dateLabel(day.date) + ' ' + day.weekday + '，计划 ' + duration(day.minutes)"
-                    :title="dateLabel(day.date) + ' · ' + duration(day.minutes)" @click="selectedDate = day.date"
+                    @pointerenter="previewDay($event, day)" @pointerleave="preview = null"
+                    @focus="previewDay($event, day)" @blur="preview = null" @keydown.esc="preview = null"
+                    @click="selectedDate = day.date"
                   >
                     <span class="heatmap-wall right" aria-hidden="true"/>
                     <span class="heatmap-wall front" aria-hidden="true"/>
@@ -97,6 +113,12 @@ function moveSelection(event) {
                 </template>
               </template>
             </div>
+            <Transition name="day-preview">
+              <span v-if="preview" aria-hidden="true" class="day-preview-glass heatmap-tip"
+                :style="{ '--cell-x': preview.left, bottom: preview.bottom }">
+                {{ dateLabel(preview.day.date) }} · {{ duration(preview.day.minutes) }}
+              </span>
+            </Transition>
           </div>
         </div>
         <div class="heatmap-legend" aria-label="颜色对应的计划分钟数">
@@ -115,7 +137,7 @@ function moveSelection(event) {
           </button>
         </div>
       </div>
-      <div v-if="selected" class="heatmap-detail" aria-live="polite">
+      <div v-if="selected" v-reveal="selected.date" class="heatmap-detail" aria-live="polite">
         <div class="split heatmap-detail-heading">
           <h3><time :datetime="selected.date">{{ dateLabel(selected.date) }}</time> <small>{{ selected.weekday }}</small></h3>
           <span class="pill">{{ duration(selected.minutes) }}</span>
@@ -130,3 +152,14 @@ function moveSelection(event) {
     </div>
   </LoadState>
 </template>
+
+<style scoped>
+.heatmap-tip {
+  position: absolute;
+  left: clamp(min(50%, 90px), var(--cell-x), max(50%, 100% - 90px));
+  translate: -50% -8px;
+  padding: 7px 10px;
+  font-size: .8rem;
+  white-space: nowrap;
+}
+</style>
