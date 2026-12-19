@@ -9,6 +9,7 @@
     "build:all": "npm run build:reader && npm run build",
     "build:reader": "node prepare-reader.mjs --build",
     "build": "npm run build:blog && vite build",
+    "build:showcase": "npm run build -- --mode showcase",
     "preview": "vite preview",
     "predev": "npm run build:blog",
     "predev:reader": "npm run build:blog",

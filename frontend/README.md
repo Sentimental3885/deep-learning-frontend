@@ -39,7 +39,13 @@ SHOWCASE_SUPER_ADMIN='{"schoolId":1,"stid":"超管账号","password":"测试密�
 
 `SHOWCASE_ORIGIN` 填后端源地址，不带 `/api`。开发服务通过同源 `/api` 访问该后端，只接受本机浏览器发起的快捷登录。请仅在受信任的演示电脑上启用，勿给密码变量加 `VITE_` 前缀或提交本地配置。移除 `SHOWCASE_ORIGIN` 并重启即可关闭。
 
-普通 `npm run build` 默认关闭快捷入口。需要本机预览打包效果时，依次运行 `npm run build -- --mode showcase` 和 `npm run preview -- --mode showcase`。快捷登录依赖 Vite 服务端，单独复制 `dist` 无法提供该功能。
+### 部署课程演示版
+
+1. 在已配置上述四个账号的 `frontend` 目录执行 `npm run build:showcase`。普通 `npm run build` 默认关闭快捷入口。
+2. 把生成的 `dist/` 内容部署到 HTTPS 站点或课程 JAR 的静态目录，确保同源 `/api` 指向联调后端。无需部署 Vite 或修改后端。可用 `npm run preview -- --mode showcase` 在本机预览。
+3. 打开 `frontend/.env.showcase-link.local`，将 `SHOWCASE_LINK=` 后面的完整路径拼到站点地址后，私下发给验收人员。每次演示构建都会生成新路径。用该链接打开登录页后，直接点选账号即可。退出后同一标签页可继续点选。
+
+演示链接包含解密本次构建内四个账号的密钥。持有链接的人可以查看全部测试密码并操作真实数据，包括超级管理员权限。请勿公开链接、上传配置文件或将它们放入静态目录。验收结束后更换测试密码。普通网址仅显示常规登录表单。浏览器直接调用 `POST /api/auth/login`，不经过本机开发代理。
 
 ## 外刊学习助手
 

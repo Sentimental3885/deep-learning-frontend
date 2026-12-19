@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Check, ChevronDown, ArrowUpRight, Eye, EyeOff, RefreshCw, GraduationCap, Presentation, School, ShieldCheck } from 'lucide-vue-next'
 import { workspaces } from '../roles'
+import { loginShowcase, openShowcase } from '../showcaseLogin'
 import LoginPoster from './LoginPoster.vue'
 import { SelectRoot, SelectTrigger, SelectValue, SelectPortal, SelectContent, SelectViewport,
   SelectItem, SelectItemText, SelectItemIndicator } from 'reka-ui'
@@ -47,7 +48,27 @@ const { data: schools, busy, error, load } = useLoad(() => route.path, async () 
   return list
 }, [])
 const { run, saving, actionError } = useAction()
-const showcaseLabels = import.meta.env.SHOWCASE_LABELS
+const showcaseLabels = ref(import.meta.env.SHOWCASE_LABELS)
+const payload = import.meta.env.SHOWCASE_PAYLOAD
+let accounts
+if (payload) {
+  watch(() => route.query.showcase, async fragment => {
+    if (accounts || changingPassword.value) return
+    const storageKey = 'course-showcase-key'
+    const secret = fragment || sessionStorage.getItem(storageKey)
+    if (!secret) return
+    try {
+      accounts = await openShowcase(payload, secret)
+      showcaseLabels.value = accounts.map(account => account.label)
+      sessionStorage.setItem(storageKey, secret)
+    } catch (failure) {
+      sessionStorage.removeItem(storageKey)
+      actionError.value = failure.message
+    } finally {
+      if (fragment) router.replace({ path: '/login', query: { ...route.query, showcase: undefined } })
+    }
+  }, { immediate: true })
+}
 const roleIcons = [ShieldCheck, School, Presentation, GraduationCap]
 const quickRole = ref(null)
 const canSubmit = computed(() => changingPassword.value || (!busy.value && !error.value && !!schoolId.value))
@@ -69,9 +90,14 @@ async function submit(role = null) {
       password.value = nextPassword.value = confirmation.value = ''
       return router.replace({ path: '/login', query: { changed: '1', next: route.query.next } })
     }
-    const login = role === null
-      ? await api('/auth/login', { method: 'POST', public: true, body: { schoolId: Number(schoolId.value), stid: stid.value.trim(), password: password.value } })
-      : await api('/auth/showcase/' + role, { method: 'POST', public: true })
+    let login
+    if (role === null) {
+      login = await api('/auth/login', { method: 'POST', public: true, body: { schoolId: Number(schoolId.value), stid: stid.value.trim(), password: password.value } })
+    } else if (accounts) {
+      login = await loginShowcase(api, accounts, role)
+    } else {
+      login = await api('/auth/showcase/' + role, { method: 'POST', public: true })
+    }
     if (!workspaces[login.user?.role]) throw new Error('无法识别账号角色。')
     if (role !== null && login.user.role !== role) throw new Error('演示账号与所选身份不符。')
     if (role === null) rememberStudent(remember.value ? stid.value : '')
@@ -83,7 +109,7 @@ async function submit(role = null) {
     setAccount(login)
     password.value = ''
     if (login.user.mustChangePassword) return router.replace({ path: '/password', query: { next: route.query.next } })
-    return enter()
+    return role === null ? enter() : router.replace(workspaces[role].path)
   })
   quickRole.value = null
 }

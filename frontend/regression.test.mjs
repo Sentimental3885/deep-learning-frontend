@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { redirectFor, workspaces } from './src/roles.js'
-import { showcasePlugin } from './showcase.mjs'
+import { buildShowcase, showcasePlugin } from './showcase.mjs'
+import { loginShowcase, openShowcase } from './src/showcaseLogin.js'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 const route = (path, role, query = {}) => ({ path, fullPath: path, meta: { role }, query })
 
@@ -29,13 +33,45 @@ test('未登录和强制改密时保留帖子深链接', () => {
   assert.equal(redirectFor(route('/password'), user), undefined)
 })
 
-test('快捷登录仅允许本机同源请求，并按选定角色校验后端身份', async t => {
+function showcaseFixtures() {
   const env = { SHOWCASE_ORIGIN: 'https://test.example' }
   const accounts = ['SUPER_ADMIN', 'ADMIN', 'TEACHER', 'STUDENT'].map((key, role) => {
     const account = { schoolId: 1, stid: 'test-' + role, password: 'fixture-' + role, label: workspaces[role].title }
     env['SHOWCASE_' + key] = JSON.stringify(account)
     return account
   })
+  return { env, accounts }
+}
+
+test('部署版按角色调用正常登录，构建产物不包含明文密码或链接密钥', async () => {
+  const { env, accounts } = showcaseFixtures()
+  const dir = mkdtempSync(join(tmpdir(), 'course-login-'))
+  const linkPath = join(dir, '.env.showcase-link.local')
+  const plugin = await buildShowcase(env, linkPath)
+  const payload = JSON.parse(plugin.config().define['import.meta.env.SHOWCASE_PAYLOAD'])
+  let key
+  try {
+    plugin.writeBundle()
+    key = readFileSync(linkPath, 'utf8').trim().split('=').at(-1)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  assert.ok(!payload.includes(key) && !payload.includes('fixture-'))
+  await assert.rejects(openShowcase(payload, '0'.repeat(64)), /失效/)
+  const decoded = await openShowcase(payload, key)
+  for (const [role, { schoolId, stid, password }] of accounts.entries()) {
+    const api = async (path, options) => {
+      assert.equal(path, '/auth/login')
+      assert.deepEqual(options, { method:'POST', public:true, body:{ schoolId, stid, password } })
+      return { user:{ schoolId, stid, role }, accessToken:'access', refreshToken:'refresh' }
+    }
+    assert.equal((await loginShowcase(api, decoded, role)).user.role, role)
+  }
+  await assert.rejects(loginShowcase(async () => ({ user:{ role:1 } }), decoded, 0), /不符/)
+})
+
+test('开发代理仅允许本机同源请求，并按选定角色校验后端身份', async t => {
+  const { env, accounts } = showcaseFixtures()
   const plugin = showcasePlugin(env)
   assert.deepEqual(JSON.parse(plugin.config().define['import.meta.env.SHOWCASE_LABELS']), workspaces.map(w => w.title))
   let handle
