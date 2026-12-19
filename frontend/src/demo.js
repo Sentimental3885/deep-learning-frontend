@@ -92,7 +92,7 @@ function submit(assignment, body, group) {
     ...(body.artifactIds ?? []).map(id => find(state.artifacts, id).attachment),
   ]
   if (attachments.length > 3 || (!attachments.length && !body.description?.trim())) bad('请填写说明或添加附件。')
-  return state.submissions[assignment.id] = { id: newId(), assignmentId: assignment.id, groupId: group ? 1 : null, submitterUserId: 1, attachments, description: body.description, submittedAt: now(), clientRequestId: body.clientRequestId }
+  return state.submissions[assignment.id] = { id: newId(), assignmentId: assignment.id, groupId: group ? 1 : null, submitterUserId: 1, artifactIds: body.artifactIds ?? [], attachments, description: body.description, submittedAt: now(), clientRequestId: body.clientRequestId }
 }
 let fileDatabase
 function demoFileStore(mode, access) {
@@ -229,6 +229,14 @@ function respond(path, method, body, query) {
     }
     if (g === 'artifacts') {
       if (method === 'GET') return page(state.artifacts, query)
+      if (method === 'DELETE') {
+        if (assignment.groupId !== Number(f)) bad('共享成果不存在。', 404)
+        const artifact = find(state.artifacts, path.split('/')[9])
+        if (artifact.uploaderUserId !== 1) leaderOnly()
+        if (state.submissions[d]?.artifactIds?.includes(artifact.id)) bad('该文件已被正式提交引用。', 409)
+        state.artifacts = state.artifacts.filter(item => item.id !== artifact.id)
+        return null
+      }
       const task = find(state.tasks, body.taskId)
       if (task.assigneeUserId !== 1) bad('只能上传本人负责的任务。', 403)
       const artifact = { id: newId(), taskId: task.id, uploaderUserId: 1, attachment: state.files[body.uploadId], createdAt: now() }

@@ -22,6 +22,7 @@ function metadata(file) {
     <div class="toolbar attachment-actions">
       <button v-if="!compact && previewable(file)" class="button" type="button" :disabled="saving" @click="run(() => openFile(file, context, recordId, true))"><Eye :size="16"/>预览</button>
       <AttachmentDownload :file="file" :context="context" :record-id="recordId"/>
+      <slot name="actions" :file="file"/>
     </div>
   </div>
   <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>

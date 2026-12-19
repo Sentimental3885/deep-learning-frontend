@@ -6,7 +6,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vu
 import { ArrowLeft, CheckCircle2, FolderOpen, Plus, Upload, Users } from 'lucide-vue-next'
 import AttachmentList from '../AttachmentList.vue'
 import UploadZone from '../UploadZone.vue'
-import { get, patch, post, put, removeDraft, requestId, session } from '../api'
+import { api, get, patch, post, put, removeDraft, requestId, session } from '../api'
 import { assignmentPath, coursePath, idOf, person, rows, statusText, timeLabel, useAction, useLoad } from '../shared'
 const route = useRoute()
 const router = useRouter()
@@ -46,6 +46,29 @@ const artifactChoices = useLoad([groupBase, artifactPage, panel, leader], () => 
   return get(groupBase.value + '/artifacts', { page: artifactPage.value, size: 20 })
 })
 const artifacts = computed(() => rows(artifactChoices.data.value))
+const removal = ref(null)
+function confirmRemoval(artifact, file) {
+  removal.value = { id: artifact.id, name: file.filename ?? file.originalFilename ?? '成果附件' }
+  actionError.value = ''
+  dialog.value = 'remove'
+}
+async function removeArtifact() {
+  const { id } = removal.value
+  const removed = await write(async () => {
+    try {
+      await api(groupBase.value + '/artifacts/' + id, { method: 'DELETE' })
+    } catch (error) {
+      if (error.status === 409) throw new Error('该文件已被正式提交引用，无法移除。')
+      if (error.status === 403) throw new Error('只有上传者本人或现任组长可以移除该文件。')
+      if (error.status === 404) throw new Error('该共享文件已不存在或无法访问。')
+      throw error
+    }
+  }, '文件已从共享空间移除。', async () => {
+    if (artifacts.value.length === 1 && artifactPage.value > 1) artifactPage.value--
+    else await artifactChoices.load()
+  })
+  if (removed) await closeDialog()
+}
 watch(panel, () => { artifactPage.value = 1 })
 const tasks = computed(() => work.data.value?.tasks ?? [])
 const owned = computed(() => tasks.value.filter(task => task.assigneeUserId === myId.value))
@@ -75,6 +98,10 @@ async function clearFiles(files) {
 async function closeDialog() {
   const previous = dialog.value
   dialog.value = ''
+  if (previous === 'remove') {
+    removal.value = null
+    actionError.value = ''
+  }
   if (previous === 'share') await clearFiles(sharedFiles)
 }
 async function guardNavigation(to, from) {
@@ -223,7 +250,11 @@ const taskName = artifact => tasks.value.find(task => task.id === artifact.taskI
             <FeedbackList :inert="artifactChoices.busy.value" :aria-busy="artifactChoices.busy.value">
               <div v-for="artifact in artifacts" :key="artifact.id" class="artifact">
                 <p class="muted">{{ taskName(artifact) }} · {{ person(group.members?.find(member => idOf(member) === artifact.uploaderUserId)) }} · {{ timeLabel(artifact.createdAt) }}</p>
-                <AttachmentList :files="artifact.attachment ? [artifact.attachment] : []" context="GROUP_ARTIFACT" :record-id="artifact.id"/>
+                <AttachmentList :files="artifact.attachment ? [artifact.attachment] : []" context="GROUP_ARTIFACT" :record-id="artifact.id">
+                  <template #actions="{ file }">
+                    <button v-if="leader || artifact.uploaderUserId === myId" class="button remove-artifact" :disabled="saving" @click="confirmRemoval(artifact, file)">移除</button>
+                  </template>
+                </AttachmentList>
               </div>
             </FeedbackList>
             <LoadState v-if="!artifacts.length" empty message="暂无共享成果"/>
@@ -303,6 +334,16 @@ const taskName = artifact => tasks.value.find(task => task.id === artifact.taskI
       <UploadZone v-model="sharedFiles" v-model:pending="sharedPending" :limit="1" :disabled="saving"/>
       <p v-if="actionError" class="error" role="alert">{{ actionError }}</p><button class="button primary" :aria-busy="saving" :disabled="saving || sharedPending || !sharedFiles.length">上传到共享空间</button>
     </form>
+  </Modal>
+  <Modal v-if="dialog === 'remove'" title="从共享空间移除文件？" :locked="saving" @close="closeDialog">
+    <div class="form">
+      <p class="removal-message">移除后，小组成员将无法再从共享空间下载「{{ removal.name }}」。原始文件会保留。</p>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+      <div class="toolbar">
+        <button class="button" :disabled="saving" @click="closeDialog">取消</button>
+        <button class="button remove-artifact" :disabled="saving" @click="removeArtifact">{{ saving ? '正在移除…' : '确认移除' }}</button>
+      </div>
+    </div>
   </Modal>
   <Modal v-if="dialog === 'submit'" title="确认提交作业" :locked="saving" @close="closeDialog">
     <p>提交后将生成正式记录。请确认说明和附件已核对。</p>

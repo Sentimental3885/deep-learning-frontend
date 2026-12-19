@@ -469,6 +469,9 @@ th, td { padding: 10px 12px; border-bottom: 1px solid var(--line); }
 td select { font-size: .85rem; padding: .45rem .5rem; }
 .footer-actions { justify-content: end; margin-top: 20px; }
 .artifact { padding-top: .75rem; }
+.button.remove-artifact { color: #a33227; border-color: #eac5bf; }
+.button.remove-artifact:hover { background: #fff1ef; }
+.removal-message { overflow-wrap: anywhere; }
 .attachment-actions { flex-shrink: 0; }
 .attachment-name { display: flex; align-items: center; gap: 8px; }
 .attachment-name small { display: block; margin-top: 3px; }
