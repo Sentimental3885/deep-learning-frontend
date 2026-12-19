@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { redirectFor, workspaces } from './src/roles.js'
+import { showcasePlugin } from './showcase.mjs'
 
 const route = (path, role, query = {}) => ({ path, fullPath: path, meta: { role }, query })
 
@@ -26,6 +27,45 @@ test('未登录和强制改密时保留帖子深链接', () => {
     assert.deepEqual(redirectFor(to, user), { path:'/password', query:{ next } })
   }
   assert.equal(redirectFor(route('/password'), user), undefined)
+})
+
+test('快捷登录仅允许本机同源请求，并按选定角色校验后端身份', async t => {
+  const env = { SHOWCASE_ORIGIN: 'https://test.example' }
+  const accounts = ['SUPER_ADMIN', 'ADMIN', 'TEACHER', 'STUDENT'].map((key, role) => {
+    const account = { schoolId: 1, stid: 'test-' + role, password: 'fixture-' + role, label: workspaces[role].title }
+    env['SHOWCASE_' + key] = JSON.stringify(account)
+    return account
+  })
+  const plugin = showcasePlugin(env)
+  assert.deepEqual(JSON.parse(plugin.config().define['import.meta.env.SHOWCASE_LABELS']), workspaces.map(w => w.title))
+  let handle
+  plugin.configureServer({ middlewares: { use(path, handler) { handle = handler } } })
+  const host = '127.0.0.1:3000'
+  async function login(role, origin = 'http://' + host, remoteAddress = '127.0.0.1') {
+    const req = { method:'POST', url:'/' + role, headers:{ host, origin }, socket:{ remoteAddress } }
+    let status, body
+    await handle(req, { writeHead(value) { status = value }, end(value) { body = JSON.parse(value) } })
+    return { status, data:body.data }
+  }
+  const backend = t.mock.method(globalThis, 'fetch', async (url, request) => {
+    const { schoolId, stid, password } = JSON.parse(request.body)
+    const role = accounts.findIndex(a => a.stid === stid && a.password === password)
+    return Response.json({ code:0, data:{ user:{ schoolId, stid, role }, accessToken:'access', refreshToken:'refresh' } })
+  })
+  assert.equal((await login(0, 'https://other.example')).status, 403)
+  assert.equal((await login(0, undefined, '192.0.2.1')).status, 403)
+  assert.equal((await login(4)).status, 400)
+  assert.equal(backend.mock.callCount(), 0)
+  for (const role of accounts.keys()) {
+    const result = await login(role)
+    assert.equal(result.status, 200)
+    assert.equal(result.data.user.role, role)
+    assert.ok(!JSON.stringify(result.data).includes('fixture-'))
+  }
+  backend.mock.mockImplementation(async () => Response.json({
+    code:0, data:{ user:{ schoolId:1, stid:'test-0', role:3 }, accessToken:'access', refreshToken:'refresh' },
+  }))
+  assert.deepEqual(await login(0), { status:502, data:null })
 })
 
 const origin = process.env.M3_ORIGIN

@@ -25,6 +25,22 @@ npm run dev
 
 如需本地演示，在 `.env.local` 写入 `VITE_ENABLE_DEMO=true` 并重启开发服务，在登录页点击「进入学生端演示」。演示数据与附件保存在当前浏览器，刷新后仍可访问新上传的演示附件。AI 回复为示例文本。加入演示课程可用课程码 `DEMO2026`。
 
+### 联调账号快速登录
+
+在演示电脑的 `frontend/.env.local` 配置以下五项，替换占位值后运行 `npm run dev`。访问 `http://127.0.0.1:3000/#/login`，在登录按钮下方选择账号。快捷登录使用真实联调数据，退出后可以重新选择。启用后会取代上述本地学生演示入口。
+
+```dotenv
+SHOWCASE_ORIGIN=https://your-test-server.example
+SHOWCASE_STUDENT='{"schoolId":1,"stid":"学号","password":"测试密码","label":"学生姓名"}'
+SHOWCASE_TEACHER='{"schoolId":1,"stid":"工号","password":"测试密码","label":"教师姓名"}'
+SHOWCASE_ADMIN='{"schoolId":1,"stid":"校管账号","password":"测试密码","label":"学校名称"}'
+SHOWCASE_SUPER_ADMIN='{"schoolId":1,"stid":"超管账号","password":"测试密码","label":"平台管理"}'
+```
+
+`SHOWCASE_ORIGIN` 填后端源地址，不带 `/api`。开发服务通过同源 `/api` 访问该后端，只接受本机浏览器发起的快捷登录。请仅在受信任的演示电脑上启用，勿给密码变量加 `VITE_` 前缀或提交本地配置。移除 `SHOWCASE_ORIGIN` 并重启即可关闭。
+
+普通 `npm run build` 默认关闭快捷入口。需要本机预览打包效果时，依次运行 `npm run build -- --mode showcase` 和 `npm run preview -- --mode showcase`。快捷登录依赖 Vite 服务端，单独复制 `dist` 无法提供该功能。
+
 ## 外刊学习助手
 
 来源为 [world-read-helper](https://github.com/Sentimental3885/world-read-helper) 的 a0f734aa99aedad715cec5c91d16698e4d0f5a1d。源码、依赖锁和离线资源在 reader/，保留原项目的资源许可。集成版使用 Node.js 24.15 或更高的 24.x 版本。执行 npm run dev:reader 会自动安装阅读器依赖并构建。修改阅读器源码后执行 npm run build:reader，重启开发服务。

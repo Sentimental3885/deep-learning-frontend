@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, ChevronDown, ArrowUpRight, Eye, EyeOff, RefreshCw } from 'lucide-vue-next'
+import { Check, ChevronDown, ArrowUpRight, Eye, EyeOff, RefreshCw, GraduationCap, Presentation, School, ShieldCheck } from 'lucide-vue-next'
 import { workspaces } from '../roles'
 import LoginPoster from './LoginPoster.vue'
 import { SelectRoot, SelectTrigger, SelectValue, SelectPortal, SelectContent, SelectViewport,
@@ -47,6 +47,9 @@ const { data: schools, busy, error, load } = useLoad(() => route.path, async () 
   return list
 }, [])
 const { run, saving, actionError } = useAction()
+const showcaseLabels = import.meta.env.SHOWCASE_LABELS
+const roleIcons = [ShieldCheck, School, Presentation, GraduationCap]
+const quickRole = ref(null)
 const canSubmit = computed(() => changingPassword.value || (!busy.value && !error.value && !!schoolId.value))
 watch(changingPassword, () => { showPassword.value = false })
 function enter() {
@@ -54,8 +57,9 @@ function enter() {
   const target = typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? router.resolve(next) : null
   return router.replace(target && !['/login', '/password'].includes(target.path) ? target.fullPath : '/')
 }
-async function submit() {
-  if (!canSubmit.value) return
+async function submit(role = null) {
+  if (saving.value || (role === null && !canSubmit.value)) return
+  quickRole.value = role
   await run(async () => {
     if (changingPassword.value) {
       if (nextPassword.value.length < 12 || new TextEncoder().encode(nextPassword.value).length > 72) throw new Error('新密码至少 12 个字符，UTF-8 编码不超过 72 字节。')
@@ -65,9 +69,12 @@ async function submit() {
       password.value = nextPassword.value = confirmation.value = ''
       return router.replace({ path: '/login', query: { changed: '1', next: route.query.next } })
     }
-    const login = await api('/auth/login', { method: 'POST', public: true, body: { schoolId: Number(schoolId.value), stid: stid.value.trim(), password: password.value } })
+    const login = role === null
+      ? await api('/auth/login', { method: 'POST', public: true, body: { schoolId: Number(schoolId.value), stid: stid.value.trim(), password: password.value } })
+      : await api('/auth/showcase/' + role, { method: 'POST', public: true })
     if (!workspaces[login.user?.role]) throw new Error('无法识别账号角色。')
-    rememberStudent(remember.value ? stid.value : "")
+    if (role !== null && login.user.role !== role) throw new Error('演示账号与所选身份不符。')
+    if (role === null) rememberStudent(remember.value ? stid.value : '')
     loginSucceeded.value = true
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       await new Promise(resolve => window.setTimeout(resolve, 420))
@@ -78,6 +85,7 @@ async function submit() {
     if (login.user.mustChangePassword) return router.replace({ path: '/password', query: { next: route.query.next } })
     return enter()
   })
+  quickRole.value = null
 }
 function demoLogin() {
   setAccount({ demo: true, user: { userId: 1, stid: '20260001', name: '张同学', role: 3 } })
@@ -92,7 +100,7 @@ function demoLogin() {
         <h1 id="login-title">{{ changingPassword ? '修改密码' : '欢迎回来' }}</h1>
         <p v-if="changingPassword" class="subtitle">请设置新密码，完成后重新登录。</p>
         <p v-if="route.query.changed" class="good" role="status">密码已更新，请使用新密码登录。</p>
-        <form @submit.prevent="submit" @focusin="focusedField = $event.target.id" @focusout="focusedField = ''">
+        <form @submit.prevent="submit()" @focusin="focusedField = $event.target.id" @focusout="focusedField = ''">
           <template v-if="!changingPassword">
             <label for="school">学校</label>
             <div v-if="error || (!busy && !schools.length)" class="status" role="status">
@@ -135,11 +143,19 @@ function demoLogin() {
           </div>
           <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
           <button class="submit" :disabled="saving || !canSubmit">
-            {{ saving ? (changingPassword ? '正在保存…' : '正在登录…') : (changingPassword ? '保存并重新登录' : '登录') }}
+            {{ saving && quickRole === null ? (changingPassword ? '正在保存…' : '正在登录…') : (changingPassword ? '保存并重新登录' : '登录') }}
           </button>
         </form>
         <template v-if="!changingPassword">
-          <button v-if="demoEnabled" class="demo" :disabled="saving" @click="demoLogin">进入学生端演示 <ArrowUpRight :size="14"/></button>
+          <div v-if="showcaseLabels?.length" class="showcase" role="group" aria-labelledby="showcase-title">
+            <div id="showcase-title">演示账号快速登录</div>
+            <button v-for="role in [3, 2, 1, 0]" :key="role" type="button" :disabled="saving"
+              :aria-busy="quickRole === role" @click="submit(role)">
+              <component :is="roleIcons[role]" :size="20" aria-hidden="true"/>
+              <span>{{ showcaseLabels[role] }}<small>{{ quickRole === role ? '正在登录…' : workspaces[role].title }}</small></span>
+            </button>
+          </div>
+          <button v-else-if="demoEnabled" class="demo" :disabled="saving" @click="demoLogin">进入学生端演示 <ArrowUpRight :size="14"/></button>
         </template>
         <button v-else-if="route.query.edit === '1' && !session.account?.user?.mustChangePassword" class="demo" :disabled="saving" @click="router.replace('/')">取消</button>
         <button v-else class="demo" :disabled="saving" @click="setAccount(null); router.replace({ path: '/login', query: { next: route.query.next } })">返回登录</button>
@@ -181,15 +197,35 @@ input[type=checkbox] {margin:0;accent-color:#222;width:16px;height:16px}
 .options button:hover,.demo:hover,.status button:hover {text-decoration:underline}
 .submit {width:100%;background:#232323;color:white;height:clamp(46px,4vw,56px);font-size:16px;font-weight:600;border-radius:7px;transition:background .2s}
 .submit:hover:enabled {background:#080808}
+section:has(.showcase) {width:min(84%,430px);padding:48px 0 22px}
+.showcase {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:22px}
+#showcase-title {grid-column:1/-1;display:flex;align-items:center;gap:12px;margin-bottom:4px;font-size:13px;color:#62646b}
+#showcase-title::before,#showcase-title::after {content:"";height:1px;flex:1;background:#dedee1}
+.showcase button {
+  display:flex;align-items:center;gap:clamp(9px,1vw,14px);padding:8px clamp(10px,1.2vw,18px);
+  border:1px solid #dadce1;border-radius:8px;text-align:left;font-size:14px;line-height:1.4;font-weight:600;
+}
+.showcase svg {flex:none;color:#254bb1}
+.showcase small {display:block;color:#646873;font-size:12px;font-weight:400;margin-top:1px}
+.showcase button:hover:enabled,.showcase button:focus-visible,.showcase button[aria-busy=true] {border-color:#254bb1;background:#f1f5ff}
 dialog {border:1px solid #ddd;border-radius:14px;padding:24px;max-width:min(380px,90vw)}
 dialog::backdrop {background:#0005}
 dialog p {margin:12px 0 20px;font-size:14px;color:#666}
 @media(max-width:760px){
  .shell {grid-template-columns:1fr;grid-template-rows:clamp(116px,24svh,206px) auto;padding:64px 16px 20px}
  section {width:min(94%,420px);padding:26px 0;align-self:start}
+ .shell:has(.showcase) {grid-template-rows:clamp(92px,16svh,148px) auto}
+ section:has(.showcase) {width:min(96%,420px);padding:18px 0 8px}
  h1 {font-size:26px;margin-bottom:20px}
  input:not([type=checkbox]),.school {font-size:16px}
  form > label:not(:first-child) {margin-top:6px}
+}
+@media(max-height:830px){
+ section:has(.showcase) form {gap:7px}
+ section:has(.showcase) form > label:not(:first-child) {margin-top:5px}
+ section:has(.showcase) .options {margin:7px 0}
+ section:has(.showcase) h1 {margin-bottom:16px}
+ .showcase {margin-top:16px}
 }
 </style>
 
