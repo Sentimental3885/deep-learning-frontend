@@ -1,10 +1,10 @@
 <script setup>
-defineProps({ full: Boolean, mail: Boolean, timer: Boolean })
+defineProps({ full: Boolean, mail: Boolean, timer: Boolean, pose: String })
 </script>
 
 <template>
   <svg class="azhu-character" :viewBox="timer ? '7 8 282 184' : mail ? '76 8 166 180' : full ? '7 8 250 188' : '81 6 153 153'"
-    aria-hidden="true" focusable="false" fill="#200e20" stroke-linecap="round" stroke-linejoin="round">
+    :data-pose="pose || undefined" aria-hidden="true" focusable="false" fill="#200e20" stroke-linecap="round" stroke-linejoin="round">
     <g v-if="full || mail || timer">
       <g v-if="!mail" class="ginkgo">
         <path d="M133 162l-16 3q-5 2-9-4l-14-17q-3-4-9-2l-18 6q-7 2-10-5l-6-11"
@@ -52,17 +52,27 @@ defineProps({ full: Boolean, mail: Boolean, timer: Boolean })
       <path fill="#123cea" d="M115 61Q104 43 134 46Q151 17 160 43Q150 44 141 53Q125 49 115 61Z"/>
     </g>
     <path v-if="full" d="M153 139C143 121 114 133 108 146Q103 158 121 156Q136 155 145 148" stroke="#352035" stroke-width="2"/>
+    <g v-if="pose === 'cover'" class="privacy-leaf">
+      <path d="M163 94Q154 117 138 136" stroke="#a8c727" stroke-width="5" fill="none"/>
+      <path d="M163 99C153 94 144 80 149 73Q155 66 168 72Q182 62 196 68Q212 65 220 77Q223 88 207 95Q182 105 163 99Z" fill="#d8fa20" stroke="#8ca822" stroke-width="2"/>
+      <path d="M163 98q12-17 25-23m-25 23q1-15-8-22m8 22q25-9 47-17" fill="none" stroke="#9ebb27" stroke-width="2"/>
+      <ellipse cx="141" cy="134" rx="13" ry="9" transform="rotate(-38 141 134)"/>
+    </g>
   </svg>
 </template>
 
 <style scoped>
+[data-pose="look"] .eyes { translate: 4px 0; }
 @media (prefers-reduced-motion: no-preference) {
   .eyes { transform-origin: 189px 94px; animation: blink 5.6s infinite; }
   .ginkgo { transform-origin: 132px 162px; animation: sway 3.8s ease-in-out infinite alternate; }
   .azhu-speaking .wave, .assistant-entry:hover .wave, .azhu-greet:hover .wave {
     transform-origin: 202px 141px; animation: hello .42s ease-in-out 3;
   }
+  [data-pose="success"] .wave { transform-origin:202px 141px; animation:hello .38s ease-in-out; }
+  .privacy-leaf { transform-origin:141px 134px; animation:raise-leaf .25s ease-out both; }
 }
+@keyframes raise-leaf { from { transform:rotate(34deg); opacity:0; } }
 @keyframes blink { 0%, 92%, 96%, 100% { transform: scaleY(1) } 94% { transform: scaleY(.1) } }
 @keyframes sway { from { transform: rotate(-3deg) } to { transform: rotate(6deg) } }
 @keyframes hello { 50% { transform: rotate(-15deg) } }
