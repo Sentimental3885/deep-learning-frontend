@@ -150,16 +150,16 @@
 | `PUT /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/members/{userId}` | 授课教师 | —，添加本课程学生 | 小组摘要 |
 | `GET /api/academic/offerings/{offeringId}/assignments/{assignmentId}/my-group` | 学生 | — | `{id,name,leaderUserId,members,completedTasks,totalTasks,submissionStatus}`，未分组时为 `null` |
 | `GET, POST /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/tasks` | GET 同组成员及授课教师，POST 组长及授课教师 | POST `{title,assigneeUserId}` | 任务列表或任务 |
-| `PATCH /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/tasks/{taskId}/assignee` | 组长或授课教师 | `{assigneeUserId}`，必须为本组成员 | 任务 |
-| `PATCH /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/tasks/{taskId}` | 授课教师 | `{title,assigneeUserId}`，修改任务名称和负责人 | 任务 |
-| `PUT /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/leader` | 现任组长或授课教师 | `{newLeaderUserId}`，必须为本组成员 | 更新后的小组摘要 |
+| `PATCH /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/tasks/{taskId}/assignee` | 组长 | `{assigneeUserId}`，必须为本组成员 | 任务 |
+| `PATCH /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/tasks/{taskId}/status` | 任务负责人 | `{status}` 为 `PENDING` 或 `COMPLETED` | 任务 |
+| `PUT /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/leader` | 现任组长 | `{newLeaderUserId}`，必须为本组成员 | 更新后的小组摘要 |
 | `GET, POST /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/artifacts` | 同组成员 | GET 分页，POST `{taskId,uploadId}`，任务须由本人负责 | 共享成果页或成果，含 `id,taskId,uploaderUserId,attachment,createdAt` |
 | `DELETE /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/artifacts/{artifactId}` | 上传者本人或现任组长，须在本组 | 无请求体，`artifactId` 取共享成果的 `id` | 成功返回 200，`data=null`。普通组员移除他人成果返回 403，跨组或成果不存在返回 404，已被正式提交引用返回 409（`40910`） |
 | `GET, POST /api/academic/offerings/{offeringId}/assignments/{assignmentId}/groups/{groupId}/submission` | GET 同组成员，POST 现任组长 | POST `{clientRequestId,description,uploadIds,artifactIds}`，可从本组共享成果选择最终附件 | 同一份小组正式提交，未提交时 GET 返回 `null` |
 
 移除后，该成果从共享列表消失，不能再用该成果 ID 申请下载。未被其他业务引用的上传记录恢复为上传者的草稿，移除操作不删除原始文件，也不影响其他业务引用。
 
-第一个入组成员在同一事务中成为组长。同一学生每项作业只能加入一个小组，正式提交后锁定成员名单。移交后原组长仍能查看提交，组长权限立即更新。任务进度只读，取消手动修改进度的接口。仅当本组当前负责人上传了该任务的至少一份有效共享成果时显示 `COMPLETED`，否则为 `PENDING`。改派后按新负责人已有成果重新判断，移除最后一份对应成果后恢复待提交。共享成果和分工进度独立于正式提交。快捷总提交和正式提交页调用同一接口，对 `uploadIds` 和选中的 `artifactIds` 合计应用第 5 节附件规则。全组共享正式提交和已发布的评分。跨组查看成果、任务或文件返回 `404`。
+第一个入组成员在同一事务中成为组长。同一学生每项作业只能加入一个小组，正式提交后锁定成员名单。移交后原组长仍能查看提交，组长权限立即更新。任务改派后状态恢复为 `PENDING`。共享成果和分工进度独立于正式提交。快捷总提交和正式提交页调用同一接口，对 `uploadIds` 和选中的 `artifactIds` 合计应用第 5 节附件规则。全组共享正式提交和已发布的评分。跨组查看成果、任务或文件返回 `404`。
 
 ## 7. 学习乐园与学习中心
 
@@ -261,3 +261,19 @@
 5. **AI 助手**。用快捷问题开启新会话，继续追问后从历史恢复，验证同 UUID 的错误重试与成功重放，并用第二个学生验证会话隔离。
 
 文档未明确的迟交与重交方式、评分修订、学生自助分组、课程问题的进一步可见范围、论坛学生发帖和评论、题库答题与自动计分、外刊学习助手，以及 AI 历史保留周期，仍需产品确认。搜索范围和论坛管理员录入是当前联调设计。
+
+
+## 11. 超级管理员系统总览
+
+以下接口全部仅限 `SUPER_ADMIN`。
+
+| 接口 | 功能 |
+| --- | --- |
+| `GET /api/admin/dashboard/overview` | 核心指标，支持学校筛选 |
+| `GET /api/admin/dashboard/trends` | 按北京时间分日的业务趋势 |
+| `GET /api/admin/dashboard/distributions` | 用户、作业和批改状态分布 |
+| `GET /api/admin/dashboard/schools` | 学校业务规模排行与分页 |
+| `GET /api/admin/dashboard/resources` | 文件容量和 AI 使用统计 |
+| `GET /api/admin/dashboard/runtime` | JVM、依赖健康与请求监控 |
+
+字段、统计口径、分页与筛选、响应示例、监控窗口及部署步骤见 [超级管理员仪表盘接口](admin-dashboard-api.md)。已有数据库需执行一次 [008_admin_dashboard.sql](migrations/008_admin_dashboard.sql)，新库 `db.sql` 已包含对应索引。

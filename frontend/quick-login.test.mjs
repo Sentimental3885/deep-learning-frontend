@@ -72,6 +72,10 @@ async function openLogin(t, {
     const request = route.request()
     const { pathname } = new URL(request.url())
     const authorization = request.headers()['authorization']
+    if (pathname === '/api/admin/dashboard/overview') return route.fulfill({ json: ok({
+      collectedAtMs: Date.now(), schoolCount: 1, userCount: 42, courseCount: 2, offeringCount: 3,
+      assignmentCount: 0, submissionCount: 0, storageBytes: 1024,
+    }) })
     if (pathname === '/api/auth/schools') {
       return route.fulfill({ json: ok([{ id: manualCredentials.schoolId, schoolName: '回归测试学校' }]) })
     }
@@ -448,4 +452,21 @@ test('教师头像加载失败后仅刷新一次，连续失败保留占位', as
   await page.locator('.avatar span').waitFor()
   assert.equal(urls.length, 2)
   assert.equal(requests.profile.length, 3)
+})
+
+test('超级管理员切换总览、学校管理和运行监控', async t => {
+  const { page, region } = await openLogin(t, { reply: () => ok(accountFor(0, credentials.superAdmin)) })
+  const now = Date.now()
+  await page.route('**/api/admin/dashboard/runtime', route => route.fulfill({ json: ok({
+    requests: { requestCount: 4, windowStartMs: now - 60000, windowEndMs: now,
+      minutes: [{ minuteStartMs: now - 60000, requestCount: 4 }] },
+  }) }))
+  await roleButton(region, '超级管理员').click()
+  await page.getByText('1 KB', { exact: true }).waitFor()
+  await page.getByRole('link', { name: '学校管理' }).click()
+  await page.getByText('该校暂无管理员').waitFor()
+  await page.getByRole('link', { name: '运行监控' }).click()
+  await page.locator('.chart canvas').first().waitFor()
+  await page.getByRole('link', { name: '系统总览' }).click()
+  await page.getByText('1 KB', { exact: true }).waitFor()
 })

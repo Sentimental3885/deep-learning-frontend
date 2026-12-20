@@ -1,5 +1,5 @@
 export const workspaces = [
-  { path: '/super-admin', title: '超级管理员', label: '学校管理' },
+  { path: '/super-admin', title: '超级管理员', label: '平台管理' },
   { path: '/admin', title: '学校管理员', label: '教务管理' },
   { path: '/teacher', title: '教师', label: '教学工作台' },
   { path: '/', title: '学生', label: '学习乐园' },

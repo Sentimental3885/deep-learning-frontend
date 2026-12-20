@@ -17,7 +17,14 @@ const routes = [
   ...['/about', '/team'].map(path => ({
     path, meta: { standalone: true, public: true }, component: () => import('./views/Showcase.vue'),
   })),
-  { path: '/super-admin', meta: { role: 0 }, component: () => import('./views/Schools.vue') },
+  {
+    path: '/super-admin', meta: { role: 0 }, component: () => import('./views/SuperAdmin.vue'),
+    children: [
+      { path: '', meta: { section: 'overview' }, component: () => import('./views/SystemOverview.vue') },
+      { path: 'schools', meta: { section: 'schools' }, component: () => import('./views/Schools.vue') },
+      { path: 'runtime', meta: { section: 'runtime' }, component: () => import('./views/RuntimeMonitor.vue') },
+    ],
+  },
   { path: '/admin/:section?', meta: { role: 1 }, component: () => import('./views/Admin.vue') },
   { path: '/teacher/:offeringId?', meta: { role: 2 }, component: () => import('./views/Workspace.vue') },
   { path: '/login', component: () => import('./views/Login.vue'), meta: { standalone: true } },

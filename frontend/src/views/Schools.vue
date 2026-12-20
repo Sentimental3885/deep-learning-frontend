@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import AzhuMascot from '../AzhuMascot.vue'
+import { useRoute } from 'vue-router'
 import { Building2, Plus, UserPlus } from 'lucide-vue-next'
 import { api, get, post, put } from '../api'
 import { rows, useAction, useLoad } from '../shared'
@@ -8,7 +8,7 @@ import { rows, useAction, useLoad } from '../shared'
 const base = '/system/schools'
 const search = ref('')
 const matching = computed(() => schools.data.value.filter(item => item.schoolName.toLowerCase().includes(search.value.trim().toLowerCase())))
-const selected = ref(null)
+const selected = ref(Number(useRoute().query.schoolId) || null)
 const page = ref(1)
 const schools = useLoad(() => true, async () => {
   const items = await api('/auth/schools', { public: true })
@@ -68,7 +68,7 @@ async function save() {
 </script>
 <template>
   <div class="page-head split">
-    <div class="staff-title"><AzhuMascot full/><h1>学校管理</h1></div>
+    <h1>学校管理</h1>
     <button class="button primary" :disabled="schools.busy.value || saving" @click="open('create')"><Plus :size="17"/>新增学校</button>
   </div>
   <p v-if="notice" role="status" class="good">{{ notice }}</p>
