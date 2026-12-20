@@ -4,6 +4,8 @@ services:
       context: .
       args:
         VITE_STORAGE_HOST: &bucket ${STORAGE_HOST:-dl-bucket-545432115058-ap-northeast-1-an.s3.ap-northeast-1.amazonaws.com}
+        VITE_ENABLE_QUICK_LOGIN: "${VITE_ENABLE_QUICK_LOGIN:-false}"
+        VITE_QUICK_LOGIN_ACCOUNTS: "${VITE_QUICK_LOGIN_ACCOUNTS:-}"
     ports:
       - "127.0.0.1:${FRONTEND_PORT:-3000}:80"
     environment:

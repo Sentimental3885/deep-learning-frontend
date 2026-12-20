@@ -25,6 +25,19 @@ npm run dev
 
 如需本地演示，在 `.env.local` 写入 `VITE_ENABLE_DEMO=true` 并重启开发服务，在登录页点击「进入学生端演示」。演示数据与附件保存在当前浏览器，刷新后仍可访问新上传的演示附件。AI 回复为示例文本。加入演示课程可用课程码 `DEMO2026`。
 
+### 演示账号快捷登录
+
+此功能默认关闭，与 `VITE_ENABLE_DEMO` 独立。快捷入口使用后端真实账号，通过 `/api/auth/login` 登录；必须先由后端提供或开通专用演示账号。角色和显示信息集中在 `src/demoAccounts.js`。
+
+本地在 `frontend/.env.local` 配置以下两项后重启 Vite。示例中的 `null`、空字符串是占位值，分别替换成后端提供的正整数学校 ID、字符串学工号和密码。各角色可单独配置，未完整配置的入口显示「待配置」。
+
+```dotenv
+VITE_ENABLE_QUICK_LOGIN=true
+VITE_QUICK_LOGIN_ACCOUNTS='{"student":{"schoolId":null,"stid":"","password":""},"teacher":{"schoolId":null,"stid":"","password":""},"schoolAdmin":{"schoolId":null,"stid":"","password":""},"superAdmin":{"schoolId":null,"stid":"","password":""}}'
+```
+
+Docker Compose 将同名配置写入 `frontend/.env` 后执行 `docker compose up -d --build`；直接构建 Docker 镜像也可传入同名 `--build-arg`。静态文件部署需在 `npm run build` 前设置这两项。演示凭据会写入启用功能的客户端构建，访客可读取和使用，尤其是超级管理员账号。只在隔离的演示环境使用可公开的专用账号。
+
 ## 外刊学习助手
 
 来源为 [world-read-helper](https://github.com/Sentimental3885/world-read-helper) 的 a0f734aa99aedad715cec5c91d16698e4d0f5a1d。源码、依赖锁和离线资源在 reader/，保留原项目的资源许可。集成版使用 Node.js 24.15 或更高的 24.x 版本。执行 npm run dev:reader 会自动安装阅读器依赖并构建。修改阅读器源码后执行 npm run build:reader，重启开发服务。
@@ -74,7 +87,7 @@ curl -f http://127.0.0.1:3000/api/auth/schools
 
 ## 静态文件部署
 
-执行 `npm run build` 生成 `dist/`。按课设示例部署到 Spring Boot 时，将 `dist/` **里面的文件**复制到 `src/main/resources/public`，保留后端项目已有资源，并确认系统入口可提供主站的 `index.html` 和 `/api`。前端工程和构建过程不包含后端密码或 DeepSeek API Key。
+执行 `npm run build` 生成 `dist/`。按课设示例部署到 Spring Boot 时，将 `dist/` **里面的文件**复制到 `src/main/resources/public`，保留后端项目已有资源，并确认系统入口可提供主站的 `index.html` 和 `/api`。部署前端无需提供后端服务密钥或 DeepSeek API Key。
 
 正式上传使用申请、签名地址 PUT、确认三步流程。独立静态构建默认直连签名地址，桶 CORS 需要允许页面来源、GET、PUT 以及 Content-Type、x-amz-checksum-sha256、x-amz-sdk-checksum-algorithm 请求头。若使用与 Docker 相同的文件代理，构建前指定 `VITE_STORAGE_HOST`，并在静态站点配置对应的 `/_files/` 转发。试验要求中另有线上部署时附件和图片直接存 MySQL 的说明，需由后端团队和课程验收方确认最终方案。前端只向业务接口传已确认的上传 ID。
 
@@ -90,6 +103,8 @@ curl -f http://127.0.0.1:3000/api/auth/schools
 ## 回归验证
 
 在 frontend 目录执行 `node --test regression.test.mjs` 检查四角色路由和强制改密。设置 `M3_ORIGIN` 为待验收的 Nginx 站点根地址后，测试还会检查主站与论坛的生产入口、学校列表接口和无签名文件请求拦截。部署检查只读，无需账号。Vite 开发服务使用源码入口，不适用这项检查。
+
+快捷登录浏览器回归会在本地启动 Vite，并拦截 API 请求使用测试数据，覆盖四角色、错误重试、并发、强制改密、开关、手机布局和普通表单。首次运行前执行 `npx playwright install chromium`，然后执行 `node --test regression.test.mjs quick-login.test.mjs`。也可设置 `PLAYWRIGHT_CHANNEL=chrome` 使用已安装的 Chrome。
 
 ```powershell
 npm ci --prefix blog

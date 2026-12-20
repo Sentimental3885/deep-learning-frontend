@@ -1,8 +1,10 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Check, ChevronDown, ArrowUpRight, Eye, EyeOff, RefreshCw } from 'lucide-vue-next'
+import { ArrowUpRight, Check, ChevronDown, Eye, EyeOff, GraduationCap, LoaderCircle,
+  Presentation, RefreshCw, School, ShieldCheck } from 'lucide-vue-next'
 import { workspaces } from '../roles'
+import { demoAccounts, quickLoginEnabled } from '../demoAccounts'
 import LoginPoster from './LoginPoster.vue'
 import { SelectRoot, SelectTrigger, SelectValue, SelectPortal, SelectContent, SelectViewport,
   SelectItem, SelectItemText, SelectItemIndicator } from 'reka-ui'
@@ -47,6 +49,8 @@ const { data: schools, busy, error, load } = useLoad(() => route.path, async () 
   return list
 }, [])
 const { run, saving, actionError } = useAction()
+const quickRole = ref(null)
+const roleIcons = [ShieldCheck, School, Presentation, GraduationCap]
 const canSubmit = computed(() => changingPassword.value || (!busy.value && !error.value && !!schoolId.value))
 watch(changingPassword, () => { showPassword.value = false })
 function enter() {
@@ -54,32 +58,52 @@ function enter() {
   const target = typeof next === 'string' && next.startsWith('/') && !next.startsWith('//') ? router.resolve(next) : null
   return router.replace(target && !['/login', '/password'].includes(target.path) ? target.fullPath : '/')
 }
-async function submit() {
-  if (!canSubmit.value) return
-  await run(async () => {
-    if (changingPassword.value) {
-      if (nextPassword.value.length < 12 || new TextEncoder().encode(nextPassword.value).length > 72) throw new Error('新密码至少 12 个字符，UTF-8 编码不超过 72 字节。')
-      if (nextPassword.value !== confirmation.value) throw new Error('两次输入的新密码不一致。')
-      await post('/auth/change-password', { currentPassword: password.value, newPassword: nextPassword.value })
-      setAccount(null)
-      password.value = nextPassword.value = confirmation.value = ''
-      return router.replace({ path: '/login', query: { changed: '1', next: route.query.next } })
+function login(credentials, role = null) {
+  return run(async () => {
+    quickRole.value = role
+    const account = await api('/auth/login', { method: 'POST', public: true, body: credentials })
+    if (!workspaces[account?.user?.role]) throw new Error('无法识别账号角色。')
+    if (typeof account.accessToken !== 'string' || !account.accessToken ||
+        typeof account.refreshToken !== 'string' || !account.refreshToken) {
+      throw new Error('登录响应缺少令牌，请重试。')
     }
-    const login = await api('/auth/login', { method: 'POST', public: true, body: { schoolId: Number(schoolId.value), stid: stid.value.trim(), password: password.value } })
-    if (!workspaces[login.user?.role]) throw new Error('无法识别账号角色。')
-    rememberStudent(remember.value ? stid.value : "")
+    if (role === null) rememberStudent(remember.value ? credentials.stid : '')
     loginSucceeded.value = true
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       await new Promise(resolve => window.setTimeout(resolve, 420))
     }
     loginSucceeded.value = false
-    setAccount(login)
+    setAccount(account)
     password.value = ''
-    if (login.user.mustChangePassword) return router.replace({ path: '/password', query: { next: route.query.next } })
+    if (account.user.mustChangePassword) return router.replace({ path: '/password', query: { next: route.query.next } })
     return enter()
   })
 }
+function submit() {
+  if (!canSubmit.value) return
+  if (!changingPassword.value) {
+    return login({ schoolId: Number(schoolId.value), stid: stid.value.trim(), password: password.value })
+  }
+  return run(async () => {
+    quickRole.value = null
+    if (nextPassword.value.length < 12 || new TextEncoder().encode(nextPassword.value).length > 72) throw new Error('新密码至少 12 个字符，UTF-8 编码不超过 72 字节。')
+    if (nextPassword.value !== confirmation.value) throw new Error('两次输入的新密码不一致。')
+    await post('/auth/change-password', { currentPassword: password.value, newPassword: nextPassword.value })
+    const next = route.query.next
+    setAccount(null)
+    password.value = nextPassword.value = confirmation.value = ''
+    // Let the session watcher start its fallback navigation before replacing it.
+    await nextTick()
+    return router.replace({ path: '/login', query: { changed: '1', next } })
+  })
+}
+function quickLogin({ schoolId, stid, password, role, configured }) {
+  if (quickLoginEnabled && !changingPassword.value && configured) {
+    return login({ schoolId, stid, password }, role)
+  }
+}
 function demoLogin() {
+  if (saving.value) return
   setAccount({ demo: true, user: { userId: 1, stid: '20260001', name: '张同学', role: 3 } })
   enter()
 }
@@ -133,12 +157,29 @@ function demoLogin() {
             <label><input v-model="remember" type="checkbox" :disabled="saving" @change="!remember && rememberStudent('')">记住学工号</label>
             <button type="button" @click="help.showModal()">忘记密码？</button>
           </div>
-          <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
+          <p v-if="actionError && quickRole === null" class="error" role="alert">{{ actionError }}</p>
           <button class="submit" :disabled="saving || !canSubmit">
-            {{ saving ? (changingPassword ? '正在保存…' : '正在登录…') : (changingPassword ? '保存并重新登录' : '登录') }}
+            {{ saving && quickRole === null ? (changingPassword ? '正在保存…' : '正在登录…') : (changingPassword ? '保存并重新登录' : '登录') }}
           </button>
         </form>
         <template v-if="!changingPassword">
+          <div v-if="quickLoginEnabled" class="quick-login" role="region" aria-labelledby="quick-login-title">
+            <h2 id="quick-login-title">演示账号快捷登录</h2>
+            <div class="quick-grid">
+              <button v-for="account in demoAccounts" :key="account.role" class="quick-account" type="button"
+                :disabled="saving || !account.configured" :aria-busy="saving && quickRole === account.role"
+                @click="quickLogin(account)">
+                <LoaderCircle v-if="saving && quickRole === account.role" class="state-spinner" :size="18" aria-hidden="true"/>
+                <component :is="roleIcons[account.role]" v-else :size="18" aria-hidden="true"/>
+                <span>
+                  <strong>{{ account.title }}</strong>
+                  <small v-if="saving && quickRole === account.role" role="status">正在登录…</small>
+                  <small v-else>{{ account.configured ? account.label : '待配置' }}</small>
+                </span>
+              </button>
+            </div>
+            <p v-if="actionError && quickRole !== null" class="error" role="alert">{{ actionError }}</p>
+          </div>
           <button v-if="demoEnabled" class="demo" :disabled="saving" @click="demoLogin">进入学生端演示 <ArrowUpRight :size="14"/></button>
         </template>
         <button v-else-if="route.query.edit === '1' && !session.account?.user?.mustChangePassword" class="demo" :disabled="saving" @click="router.replace('/')">取消</button>
@@ -181,6 +222,24 @@ input[type=checkbox] {margin:0;accent-color:#222;width:16px;height:16px}
 .options button:hover,.demo:hover,.status button:hover {text-decoration:underline}
 .submit {width:100%;background:#232323;color:white;height:clamp(46px,4vw,56px);font-size:16px;font-weight:600;border-radius:7px;transition:background .2s}
 .submit:hover:enabled {background:#080808}
+.quick-login {margin-top:22px;padding-top:16px;border-top:1px solid #e5e4e1}
+.quick-login h2 {margin:0 0 10px;font-size:14px;font-weight:600}
+.quick-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.quick-account {
+  display:flex;align-items:center;gap:9px;min-width:0;min-height:52px;padding:7px 10px;
+  border:1px solid #d3d3d5;border-radius:7px;background:#fff;text-align:left;
+}
+.quick-account:enabled:hover,.quick-account[aria-busy=true] {border-color:#a89a76;background:#fff8e6}
+.quick-account:focus-visible {outline:2px solid #888;outline-offset:2px}
+.quick-account[aria-busy=true] {opacity:1;cursor:wait}
+.quick-account svg {flex:none}
+.quick-account strong,.quick-account small {display:block;line-height:1.4}
+.quick-account strong {font-size:14px;overflow-wrap:anywhere}
+.quick-account small {font-size:12px;color:#666}
+.quick-login .error {margin:10px 0 0}
+@media(prefers-reduced-motion:no-preference) {
+ .quick-account {transition:background var(--motion-fast),border-color var(--motion-fast)}
+}
 dialog {border:1px solid #ddd;border-radius:14px;padding:24px;max-width:min(380px,90vw)}
 dialog::backdrop {background:#0005}
 dialog p {margin:12px 0 20px;font-size:14px;color:#666}

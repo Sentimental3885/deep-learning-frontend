@@ -6,6 +6,8 @@ COPY blog/package*.json ./blog/
 RUN npm ci --prefix blog --ignore-scripts --no-audit --no-fund
 COPY . .
 ARG VITE_STORAGE_HOST
+ARG VITE_ENABLE_QUICK_LOGIN=false
+ARG VITE_QUICK_LOGIN_ACCOUNTS
 RUN npm run build
 
 FROM nginx:alpine
