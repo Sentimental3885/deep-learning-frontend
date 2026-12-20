@@ -36,8 +36,8 @@ const pose = ref('')
       <section class="cover" :class="{ team }">
         <div class="intro">
           <h1 v-if="team">认识开发团队</h1>
-          <h1 v-else>从第一堂课，<br>到最后一份作业</h1>
-          <p>{{ team ? '我们一起开发了 Deep Learning 的前端。有人把教务流程搬到线上，有人打磨学生每天都会用到的学习工具。' : 'Deep Learning 是一个校园教学平台。学生在这里查课表、做计划、交作业，教师在同一门课里发资料、带小组、写反馈。' }}</p>
+          <h1 v-else>Deep Learning, <br>AI赋能的学习平台</h1>
+          <p>{{ team ? '我们一起开发了 Deep Learning 的前端。有人把教务流程搬到线上，有人打磨学生每天都会用到的学习工具。' : 'Deep Learning 是一个教育辅助系统。学生在这里查课表、做计划、交作业，教师们在这里发资料、带小组、写反馈。' }}</p>
           <RouterLink class="enter" :to="session.account ? '/' : '/login'" @mouseenter="pose='success'" @mouseleave="pose=''">
             {{ session.account ? '回到工作区' : '登录系统' }} <ArrowRight :size="18"/>
           </RouterLink>
