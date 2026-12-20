@@ -76,6 +76,16 @@ async function openLogin(t, {
       collectedAtMs: Date.now(), schoolCount: 1, userCount: 42, courseCount: 2, offeringCount: 3,
       assignmentCount: 0, submissionCount: 0, storageBytes: 1024,
     }) })
+    if (pathname.startsWith('/api/admin/dashboard/')) {
+      const fixtures = {
+        trends: { points: [{ date:'2026-12-20', submissions:3, newUsers:1, publishedAssignments:1, aiTurns:0 }] },
+        distributions: { userRoles:[{ metric:'STUDENT', count:42 }], accountStatuses:[], assignmentTypes:[], submissionTypes:[], gradingStatuses:[] },
+        resources: { storageBytes:1024, assetCount:1, fileTypes:[], aiStatuses:[] },
+        schools: { schools:{ items:[], total:0, page:1, size:10 } },
+        runtime: { mysql:{ status:'UP' }, redis:{ status:'UP' } },
+      }
+      return route.fulfill({ json:ok(fixtures[pathname.split('/').pop()]) })
+    }
     if (pathname === '/api/auth/schools') {
       return route.fulfill({ json: ok([{ id: manualCredentials.schoolId, schoolName: '回归测试学校' }]) })
     }

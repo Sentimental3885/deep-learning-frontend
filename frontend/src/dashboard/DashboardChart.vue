@@ -7,6 +7,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 
 use([LineChart, BarChart, PieChart, GaugeChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer])
 const props = defineProps({ option: { type: Object, required: true }, label: String })
+const emit = defineEmits(['focus-item'])
 const host = ref()
 let chart
 function render() {
@@ -24,6 +25,8 @@ const resize = new ResizeObserver(() => {
   if (!host.value?.clientWidth) return
   if (chart) return chart.resize()
   chart = init(host.value)
+  chart.on('mouseover', event => emit('focus-item', event.data))
+  chart.on('mouseout', () => emit('focus-item', null))
   render()
 })
 const theme = new MutationObserver(render)
