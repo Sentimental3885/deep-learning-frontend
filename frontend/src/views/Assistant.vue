@@ -7,7 +7,7 @@ import ChatHistory from '../ChatHistory.vue'
 import { vReveal } from '../motion'
 import { get, post, requestId, session } from '../api'
 import { useMascotTips } from '../mascotTips'
-import { rows, timeLabel, useAction, useLoad } from '../shared'
+import { rows, useAction, useLoad } from '../shared'
 import { chatMarkdown } from '../chatMarkdown'
 const route = useRoute()
 const router = useRouter()
