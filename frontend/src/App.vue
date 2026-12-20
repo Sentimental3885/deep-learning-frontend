@@ -1,4 +1,5 @@
 <script setup>
+import EmailSecurity from './EmailSecurity.vue'
 import SiteFooter from './SiteFooter.vue'
 import FeedbackList from './FeedbackList.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -269,6 +270,8 @@ async function leave() {
       @saved="profile = $event" @close="active = ''" @logout="active = ''; leave()"/>
     <Modal v-if="!student && active === 'account'" :title="workspace.title + '账号'" @close="active = ''">
       <p>{{ person(account?.user) }} · {{ workspace.title }}</p>
+      <p v-if="profileError" role="alert" class="error">账号资料刷新失败。<button class="text-button" @click="refreshUser">重试</button></p>
+      <EmailSecurity v-if="account && !account.demo"/>
       <RouterLink class="button" to="/password?edit=1">修改密码</RouterLink>
       <button class="button" @click="leave">退出登录</button>
     </Modal>

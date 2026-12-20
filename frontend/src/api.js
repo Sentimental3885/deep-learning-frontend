@@ -53,7 +53,7 @@ const messages = {
   50303: '助手暂时繁忙，请稍后重试。',
 }
 
-async function transport(path, { method = 'GET', body, token, query, signal } = {}) {
+async function transport(path, { method = 'GET', body, token, query, signal, returnMessage } = {}) {
   const search = new URLSearchParams()
   for (const [key, value] of Object.entries(query || {})) {
     if (value !== undefined && value !== null && value !== '') search.set(key, value)
@@ -76,7 +76,7 @@ async function transport(path, { method = 'GET', body, token, query, signal } = 
       const response = await fetch(url, request)
       const envelope = await response.json().catch(() => null)
       requestSignal.throwIfAborted()
-      if (response.ok && envelope?.code === 0) return envelope.data
+      if (response.ok && envelope?.code === 0) return returnMessage ? envelope.msg : envelope.data
       const fallback = response.status >= 500 ? '服务暂时不可用，请稍后重试。' : '响应格式异常，请检查接口地址。'
       throw new ApiError(messages[envelope?.code] || envelope?.msg || fallback, response.status, envelope?.code)
     } catch (error) {

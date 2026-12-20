@@ -1,4 +1,5 @@
 <script setup>
+import EmailSecurity from './EmailSecurity.vue'
 import { computed, nextTick, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Check, KeyRound, LogOut, PencilLine } from 'lucide-vue-next'
@@ -106,6 +107,7 @@ function changePassword() {
           <dt>专业</dt><dd>{{ user.majorName?.trim() || '未提供' }}</dd>
           <dt>班级</dt><dd>{{ user.clazzName?.trim() || '未提供' }}</dd>
         </dl>
+        <EmailSecurity v-if="!account.demo"/>
         <p v-if="refreshError" class="error" role="alert">教务资料刷新失败，当前显示上次获取的信息。
           <button type="button" class="text-button" @click="emit('retry')">重试</button>
         </p>

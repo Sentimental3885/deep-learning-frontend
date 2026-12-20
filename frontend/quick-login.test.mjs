@@ -297,3 +297,90 @@ test('学习中心二级导航支持桌面键盘收起和手机侧栏跳转', as
   await page.locator('#learning-links').getByText('个人笔记').click()
   await page.waitForURL('**/#/learning/notebooks')
 })
+
+test('公开找回密码展示统一受理消息，锁定身份并保留验证码前导零', async t => {
+  const { page } = await openLogin(t, { viewport:{width:360,height:780} })
+  const calls = []
+  await page.route(/\/api\/auth\/(forgot-password\/code|reset-password)$/, route => {
+    const req = route.request()
+    calls.push([req.headers().authorization, req.method(), req.postDataJSON()])
+    return route.fulfill({ json:{ ...ok(null), msg:'如信息匹配，验证码将发送至绑定邮箱。' } })
+  })
+  await page.getByText('忘记密码？').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('已绑定邮箱').fill('Student@Example.org')
+  await dialog.getByText('发送验证码').click()
+  await dialog.getByText(/如信息匹配/).waitFor()
+  assert.ok(await dialog.getByText(/秒后重新发送/).isDisabled())
+  await dialog.getByLabel('邮箱验证码').fill('012345')
+  await dialog.getByLabel('新密码',{exact:true}).fill('new-password-123')
+  await dialog.getByLabel('确认新密码').fill('different')
+  await dialog.getByText('重置密码',{exact:true}).click()
+  await dialog.getByText(/两次输入/).waitFor()
+  assert.equal(calls.length, 1)
+  await dialog.getByLabel('确认新密码').fill('new-password-123')
+  await dialog.getByText('重置密码',{exact:true}).click()
+  await page.getByText(/密码已更新/).waitFor()
+  assert.equal(await readSession(page), null)
+  const identity = { schoolId:7, stid:remembered, email:'student@example.org' }
+  assert.deepEqual(calls, [
+    [undefined,'POST',identity],
+    [undefined,'POST',{...identity,code:'012345',newPassword:'new-password-123'}],
+  ])
+})
+
+for (const {key,title,role} of roles) {
+  test(title + '绑定后保持登录，换绑可重试新验证码并退出', async t => {
+    const account = accountFor(role, credentials[key])
+    const {page,region} = await openLogin(t, { reply:() => ok(account) })
+    let bound = false
+    const calls = []
+    await page.route('**/api/system/me/security', route => route.fulfill({
+      json:ok({emailBound:bound, maskedEmail:bound ? 'a***@example.org' : null}),
+    }))
+    await page.route(/\/api\/auth\/email(\/.*)?$/, route => {
+      const req = route.request()
+      const path = new URL(req.url()).pathname.slice('/api/auth/email'.length)
+      const body = req.postDataJSON()
+      calls.push([path,req.method(),body,req.headers().authorization])
+      if (path === '/bind') bound = true
+      if (body.code === '000000') return route.fulfill({status:400,json:{code:40020}})
+      return route.fulfill({json:ok(null)})
+    })
+    await roleButton(region,title).click()
+    await page.locator('.avatar').first().click()
+    const button = name => page.getByRole('button',{name, exact:true}).last().click()
+    const fill = (label,value) => page.getByLabel(label,{exact:true}).fill(value)
+    const currentPassword = 'fixture-password'
+    const email = 'a@example.org'
+    await button('绑定邮箱')
+    await fill('当前密码',currentPassword)
+    await fill('邮箱地址',email)
+    await button('发送验证码')
+    await fill('邮箱验证码','001234')
+    await button('确认绑定')
+    await page.getByText('a***@example.org',{exact:true}).waitFor()
+    assert.equal((await readSession(page)).user.emailBound,true)
+    await button('换绑邮箱')
+    await fill('当前密码',currentPassword)
+    await button('发送验证码')
+    await fill('原邮箱验证码','002345')
+    await fill('新邮箱','b@example.org')
+    await button('验证并发送至新邮箱')
+    await fill('新邮箱验证码','000000')
+    await button('确认换绑')
+    await page.getByText(/验证码错误/).waitFor()
+    await fill('新邮箱验证码','003456')
+    await button('确认换绑')
+    await page.getByText(/邮箱已换绑/).waitFor()
+    assert.equal(await readSession(page),null)
+    assert.deepEqual(calls, [
+      ['/bind/code','POST',{currentPassword,email}],
+      ['/bind','POST',{email,code:'001234'}],
+      ['/change/old-code','POST',{currentPassword}],
+      ['/change/new-code','POST',{oldCode:'002345',email:'b@example.org'}],
+      ['','PUT',{email:'b@example.org',code:'000000'}],
+      ['','PUT',{email:'b@example.org',code:'003456'}],
+    ].map(call => [...call, 'Bearer ' + account.accessToken]))
+  })
+}

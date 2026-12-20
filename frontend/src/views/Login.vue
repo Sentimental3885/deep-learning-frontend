@@ -11,14 +11,19 @@ import { SelectRoot, SelectTrigger, SelectValue, SelectPortal, SelectContent, Se
   SelectItem, SelectItemText, SelectItemIndicator } from 'reka-ui'
 import { api, demoEnabled, post, session, setAccount } from '../api'
 import { rows, useAction, useLoad } from '../shared'
-import { dismissDialog } from '../motion'
+import EmailVerification from '../EmailVerification.vue'
 const router = useRouter()
 const route = useRoute()
 const schoolId = ref('')
-const help = ref(null)
-function closeHelp() {
-  const dialog = help.value
-  dismissDialog(dialog, () => dialog.close())
+const recovering = ref(false)
+function recovered(identity) {
+  recovering.value = false
+  schoolId.value = identity.schoolId
+  stid.value = identity.stid
+  password.value = actionError.value = ''
+  showPassword.value = false
+  setAccount(null)
+  router.replace({ path:'/login', query:{ changed:'1', next:route.query.next } })
 }
 const studentKey = 'deep-learning-stid'
 const stid = ref('')
@@ -116,7 +121,8 @@ function demoLogin() {
       <section aria-labelledby="login-title">
         <h1 id="login-title">{{ changingPassword ? '修改密码' : '欢迎回来' }}</h1>
         <p v-if="changingPassword" class="subtitle">请设置新密码，完成后重新登录。</p>
-        <p v-if="route.query.changed" class="good" role="status">密码已更新，请使用新密码登录。</p>
+        <p v-if="route.query.emailChanged" class="good" role="status">邮箱已换绑，请在所有设备上重新登录。</p>
+        <p v-else-if="route.query.changed" class="good" role="status">密码已更新，请使用新密码登录。</p>
         <form @submit.prevent="submit" @focusin="focusedField = $event.target.id" @focusout="focusedField = ''">
           <template v-if="!changingPassword">
             <label for="school">学校</label>
@@ -156,7 +162,7 @@ function demoLogin() {
           </template>
           <div v-if="!changingPassword" class="options">
             <label><input v-model="remember" type="checkbox" :disabled="saving" @change="!remember && rememberStudent('')">记住学工号</label>
-            <button type="button" @click="help.showModal()">忘记密码？</button>
+            <button type="button" :disabled="saving || !canSubmit" @click="recovering = true">忘记密码？</button>
           </div>
           <p v-if="actionError && quickRole === null" class="error" role="alert">{{ actionError }}</p>
           <button class="submit" :disabled="saving || !canSubmit">
@@ -188,11 +194,8 @@ function demoLogin() {
         <SiteFooter v-if="!changingPassword"/>
       </section>
     </div>
-    <dialog ref="help" class="login-help" aria-labelledby="help-title" @cancel.prevent="closeHelp">
-      <h2 id="help-title">忘记密码？</h2>
-      <p>请联系学校管理员重置密码。</p>
-      <button class="submit" @click="closeHelp">关闭</button>
-    </dialog>
+    <EmailVerification v-if="recovering" mode="recover" :schools="schools" :school-id="schoolId" :stid="stid"
+      @close="recovering = false" @done="recovered"/>
   </main>
 </template>
 
@@ -242,9 +245,6 @@ input[type=checkbox] {margin:0;accent-color:#222;width:16px;height:16px}
 @media(prefers-reduced-motion:no-preference) {
  .quick-account {transition:background var(--motion-fast),border-color var(--motion-fast)}
 }
-dialog {border:1px solid #ddd;border-radius:14px;padding:24px;max-width:min(380px,90vw)}
-dialog::backdrop {background:#0005}
-dialog p {margin:12px 0 20px;font-size:14px;color:#666}
 @media(max-width:760px){
  .shell {grid-template-columns:1fr;grid-template-rows:clamp(116px,24svh,206px) auto;padding:64px 16px 20px}
  section {width:min(94%,420px);padding:26px 0;align-self:start}
