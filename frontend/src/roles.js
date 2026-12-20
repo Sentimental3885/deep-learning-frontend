@@ -6,6 +6,7 @@ export const workspaces = [
 ]
 
 export function redirectFor(to, user) {
+  if (to.meta.public) return
   const login = to.path === '/login'
   const password = to.path === '/password'
   const workspace = workspaces[user?.role]

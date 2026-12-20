@@ -1,4 +1,5 @@
 <script setup>
+import SiteFooter from './SiteFooter.vue'
 import FeedbackList from './FeedbackList.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -201,7 +202,7 @@ async function leave() {
 </script>
 <template>
   <template v-if="route.meta.standalone">
-    <ThemeSwitch v-if="!route.path.startsWith('/notebooks/')" class="standalone-theme"/>
+    <ThemeSwitch v-if="!route.meta.public && !route.path.startsWith('/notebooks/')" class="standalone-theme"/>
     <RouterView/>
   </template>
   <div v-else class="app-shell" :class="{ 'staff-shell': !student }">
@@ -240,10 +241,11 @@ async function leave() {
       <div class="nav-edge" aria-hidden="true"></div>
       <aside id="app-navigation" ref="navigationPanel" class="sidebar" :class="{ 'is-open': navigationOpen }" :inert="!navigationOpen" @focusout="leaveNavigationFocus">
         <p class="term">{{ term || '学生空间' }}</p>
-        <StudentNavigation @navigate="closeNavigation"/>
+        <StudentNavigation :visible="navigationOpen" @navigate="closeNavigation"/>
       </aside>
     </div>
     <main :class="route.path === '/reader' ? 'reading-space' : route.path === '/forum' ? 'forum-space' : 'main'"><RouterView :key="route.path === '/forum' ? profileKey + route.fullPath : (route.name ?? route.matched[0]?.path)"/></main>
+    <SiteFooter v-if="!['/reader', '/forum', '/ai'].includes(route.path)"/>
     <AssistantLauncher v-if="student && route.path !== '/ai'" :quiet="Boolean(active) || navigationOpen"/>
     <Modal v-if="active === 'notices'" class="notice-mailbox" title="课间信箱" :locked="saving" @close="active = ''">
       <div class="split mailbox-tools"><label class="check"><input v-model="unreadOnly" type="checkbox" :disabled="saving">仅看未读</label><button class="text-button" :disabled="!unread || saving || loadingNotices" @click="markAll">全部标为已读</button></div>

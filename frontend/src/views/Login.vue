@@ -1,4 +1,5 @@
 <script setup>
+import SiteFooter from '../SiteFooter.vue'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ArrowUpRight, Check, ChevronDown, Eye, EyeOff, GraduationCap, LoaderCircle,
@@ -184,6 +185,7 @@ function demoLogin() {
         </template>
         <button v-else-if="route.query.edit === '1' && !session.account?.user?.mustChangePassword" class="demo" :disabled="saving" @click="router.replace('/')">取消</button>
         <button v-else class="demo" :disabled="saving" @click="setAccount(null); router.replace({ path: '/login', query: { next: route.query.next } })">返回登录</button>
+        <SiteFooter v-if="!changingPassword"/>
       </section>
     </div>
     <dialog ref="help" class="login-help" aria-labelledby="help-title" @cancel.prevent="closeHelp">

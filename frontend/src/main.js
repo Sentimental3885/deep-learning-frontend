@@ -14,6 +14,9 @@ import { rememberCoursePosition, restorePosition } from './scroll'
 import { redirectFor } from './roles'
 
 const routes = [
+  ...['/about', '/team'].map(path => ({
+    path, meta: { standalone: true, public: true }, component: () => import('./views/Showcase.vue'),
+  })),
   { path: '/super-admin', meta: { role: 0 }, component: () => import('./views/Schools.vue') },
   { path: '/admin/:section?', meta: { role: 1 }, component: () => import('./views/Admin.vue') },
   { path: '/teacher/:offeringId?', meta: { role: 2 }, component: () => import('./views/Workspace.vue') },

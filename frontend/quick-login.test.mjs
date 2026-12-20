@@ -262,3 +262,38 @@ test('普通表单登录仍可单独校验、提交、记住学工号', async t 
   assert.equal(await readRemembered(page), manualCredentials.stid)
   assert.deepEqual(await readSession(page), expected)
 })
+
+test('访客浏览项目流程和团队后可返回登录', async t => {
+  const { page, submit } = await openLogin(t)
+  await page.locator('footer a[href="#/about"]').click()
+  await page.locator('.paper').waitFor()
+  assert.ok(await page.locator('.paper').isVisible())
+  for (const stamp of ['已发布','已提交','已评分','已开课']) {
+    await page.locator('.next').click()
+    assert.equal(await page.locator('.paper strong').textContent(), stamp)
+  }
+  await page.locator('.day-night').click()
+  await page.setViewportSize({ width: 360, height: 780 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.locator('header a[href="#/team"]').click()
+  await page.locator('.members article').first().waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.ok(await page.locator('.members article').count() > 0)
+  await page.locator('.enter').click()
+  await submit.waitFor()
+})
+
+test('学习中心二级导航支持桌面键盘收起和手机侧栏跳转', async t => {
+  const { page } = await openLogin(t, { origin: await serve({demo:true}), viewport:{width:1440,height:900} })
+  await page.getByText('进入学生端演示').click()
+  const toggle = page.getByRole('button', { name: '个人学习中心子菜单' })
+  await toggle.click()
+  assert.equal(await page.locator('#learning-links a:visible').count(), 4)
+  await page.keyboard.press('Escape')
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  await page.setViewportSize({width:375,height:800})
+  await page.getByRole('button', {name:'导航菜单'}).click()
+  await toggle.click()
+  await page.locator('#learning-links').getByText('个人笔记').click()
+  await page.waitForURL('**/#/learning/notebooks')
+})

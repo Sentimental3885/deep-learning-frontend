@@ -1,10 +1,10 @@
 <script setup>
-defineProps({ pose: String, length: Number })
+defineProps({ illustration: Boolean, pose: String, length: Number })
 </script>
 
 <template>
-  <div class="poster">
-    <div class="wordmark"><img src="/deep-learning-azhu.png" alt="Deep Learning"></div>
+  <div class="poster" :class="{ illustration }">
+    <div v-if="!illustration" class="wordmark"><img src="/deep-learning-azhu.png" alt="Deep Learning"></div>
     <svg viewBox="0 0 824 700" aria-hidden="true" :class="pose" fill="#251124" stroke-linecap="round" stroke-linejoin="round">
       <defs>
         <radialGradient id="desk-halo">
@@ -167,4 +167,5 @@ html[data-theme=dark] .poster .wordmark img {filter:none}
  svg{left:auto;right:0;width:min(47%,107cqh)}
 }
 @media(prefers-reduced-motion:reduce){.head,.arm,.cover .arm,.blink ellipse,.gaze,.marks{transition:none}}
+.illustration svg { width:min(100%,116cqh); left:50%; transform:translateX(-50%); }
 </style>

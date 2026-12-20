@@ -2,7 +2,7 @@
 import { vPanelMotion } from '../motion'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowUpRight, BookOpen, CalendarDays, CheckSquare, Grid2X2, Plus, SlidersHorizontal } from 'lucide-vue-next'
+import { ArrowUpRight, Plus, SlidersHorizontal } from 'lucide-vue-next'
 import LearningHeatmap from '../LearningHeatmap.vue'
 import WeekButtons from '../WeekButtons.vue'
 import ActionToasts from '../ActionToasts.vue'
@@ -13,7 +13,7 @@ import { assignmentTarget, courseColor, minutesLabel, rows, thisWeek, timeLabel,
 const toasts = ref()
 const route = useRoute()
 const router = useRouter()
-const sections = [['calendar', '一周计划', CalendarDays], ['heatmap', '学习热力图', Grid2X2], ['todos', '待办清单', CheckSquare], ['notebooks', '个人笔记', BookOpen]]
+import { learningSections as sections } from '../learningSections'
 const tab = computed(() => sections.some(([key]) => key === route.params.tab) ? route.params.tab : 'calendar')
 const week = ref(thisWeek())
 const page = ref(1)
