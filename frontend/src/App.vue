@@ -1,5 +1,4 @@
 <script setup>
-import EmailSecurity from './EmailSecurity.vue'
 import SiteFooter from './SiteFooter.vue'
 import FeedbackList from './FeedbackList.vue'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -32,10 +31,18 @@ const profileKey = computed(() => {
   const u = account.value?.user
   return 'dl-profile:' + JSON.stringify([!!account.value?.demo,u?.schoolId,u?.userId,u?.stid])
 })
-const profile = ref({})
+const demoProfile = ref({})
+const failedAvatar = ref('')
+const profile = computed(() => {
+  if (account.value?.demo) return demoProfile.value
+  const url = account.value?.user?.avatarUrl
+  return { avatar: url && url !== failedAvatar.value ? url : '' }
+})
 watch(profileKey, key => {
-  try { profile.value = JSON.parse(localStorage.getItem(key)) || {} }
-  catch { profile.value = {} }
+  failedAvatar.value = ''
+  if (!account.value?.demo) return
+  try { demoProfile.value = JSON.parse(localStorage.getItem(key)) || {} }
+  catch { demoProfile.value = {} }
 }, { immediate:true })
 const displayName = computed(() => person(account.value?.user))
 let unreadVersion = 0
@@ -133,6 +140,28 @@ async function refreshUser() {
     if (profileRequest === request) profileRequest = null
   })
   return request.promise
+}
+// A failed replacement URL must not trigger another refresh loop.
+let retryAvatar = true
+function avatarError(url) {
+  if (account.value?.demo || !url || url !== account.value?.user?.avatarUrl) return
+  failedAvatar.value = url
+  if (!retryAvatar) return
+  retryAvatar = false
+  refreshUser()
+}
+watch([profileKey, () => account.value?.user?.avatarUploadId], () => {
+  retryAvatar = true
+  failedAvatar.value = ''
+})
+function saveAvatar(value) {
+  if (account.value.demo) {
+    demoProfile.value = value
+    return
+  }
+  const { avatarUrl, avatarUploadId } = value
+  const user = { ...account.value.user, avatarUrl, avatarUploadId }
+  updateAccount({ ...account.value, user })
 }
 watch(active, value => {
   if (value === 'account') refreshUser()
@@ -233,7 +262,7 @@ async function leave() {
           </Transition>
         </button>
         <button class="avatar" :style="{ backgroundColor: profile.color }" :aria-label="displayName + '的账号菜单'" @click="active = 'account'">
-          <img v-if="profile.avatar" class="profile-avatar-image" :src="profile.avatar" alt="">
+          <img v-if="profile.avatar" class="profile-avatar-image" :src="profile.avatar" alt="" @error="avatarError($event.target.getAttribute('src'))" @load="retryAvatar = true">
           <span v-else>{{ /^\d+$/.test(displayName) ? '学' : Array.from(displayName)[0] }}</span>
         </button>
       </div>
@@ -265,15 +294,8 @@ async function leave() {
       </LoadState>
       <Pager v-if="!loadingNotices && !saving" v-model:page="page" :result="notices"/>
     </Modal>
-    <StudentProfile v-if="student && active === 'account'" :key="profileKey" :storage-key="profileKey" :profile="profile" :account="account" :term="term"
+    <StudentProfile v-if="account && active === 'account'" :key="profileKey" :storage-key="profileKey" :profile="profile" :account="account" :term="term"
       :refresh-error="profileError" @retry="refreshUser"
-      @saved="profile = $event" @close="active = ''" @logout="active = ''; leave()"/>
-    <Modal v-if="!student && active === 'account'" :title="workspace.title + '账号'" @close="active = ''">
-      <p>{{ person(account?.user) }} · {{ workspace.title }}</p>
-      <p v-if="profileError" role="alert" class="error">账号资料刷新失败。<button class="text-button" @click="refreshUser">重试</button></p>
-      <EmailSecurity v-if="account && !account.demo"/>
-      <RouterLink class="button" to="/password?edit=1">修改密码</RouterLink>
-      <button class="button" @click="leave">退出登录</button>
-    </Modal>
+      :role-title="workspace.title" @avatar-error="avatarError" @saved="saveAvatar" @close="active = ''" @logout="active = ''; leave()"/>
   </div>
 </template>

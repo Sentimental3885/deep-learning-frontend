@@ -4,7 +4,7 @@
 
 ## 1. 通用约定
 
-- 接口前缀为 `/api`。除学校列表、登录、刷新和登出外，接口使用 `Authorization: Bearer <accessToken>`。刷新和登出使用同一请求头传递 **refreshToken**。JSON 请求使用 `Content-Type: application/json`。
+- 接口前缀为 `/api`。学校列表、登录、找回密码发码和验证码重置密码公开访问。刷新和登出使用 `Authorization: Bearer <refreshToken>`，其余接口使用 `Authorization: Bearer <accessToken>`。JSON 请求使用 `Content-Type: application/json`。
 - 每个受保护的请求由服务端识别当前用户。角色编码为 `0` 超级管理员、`1` 学校管理员、`2` 教师、`3` 学生。学校管理员限本校，教师限本人授课的开课实例，学生限本人已加入的开课实例、小组与个人资源。管理员的教务权限本身不授予访问学生私有笔记和 AI 会话的权限。
 - 正常响应为 HTTP `200` 和 `{"code":0,"msg":"cga","data":null,"timestamp":1796601600000}`。`data` 为表格中的响应字段或对象，`timestamp` 为 Unix 毫秒。错误沿用 `code/msg/data/timestamp`，前端按 HTTP 状态和 `code` 处理。
 - 设计中的分页列表默认 `page=1&size=20`，返回 `{items,total,page,size}`，每页最多 100 条。第 9 节 AI 列表使用独立的游标约定。实体 ID 为正整数。日期为 `YYYY-MM-DD`，时间点使用带时区的 ISO 8601，课表、周边界与截止日按 `Asia/Shanghai` 解释，周从周一开始。
@@ -18,9 +18,21 @@
 | --- | --- | --- | --- |
 | `GET /api/auth/schools` | 公开 | — | `[{id,schoolName}]` |
 | `POST /api/auth/login` | 公开 | `{schoolId,stid,password}` | `{tokenType,accessToken,refreshToken,expiresIn,refreshExpiresIn,user}` |
+| `POST /api/auth/forgot-password/code` | 公开 | `{schoolId,stid,email}` | `null`，展示响应的 msg |
+| `POST /api/auth/reset-password` | 公开 | `{schoolId,stid,email,code,newPassword}` | `null`，重新登录 |
 | `POST /api/auth/refresh` | 已登录 | Bearer 刷新令牌 | `{tokenType,accessToken,refreshToken,expiresIn,refreshExpiresIn}` |
 | `POST /api/auth/logout` | 已登录 | Bearer 刷新令牌 | `null` |
-| `GET /api/auth/me` | 已登录 | — | `{userId,schoolId,stid,role,mustChangePassword,name,majorName,clazzName}` |
+| `GET /api/auth/me` | 已登录 | — | `{userId,schoolId,stid,role,mustChangePassword,name,majorName,clazzName,emailBound,nickname,avatarUploadId,avatarUrl}` |
+| `GET /api/system/me/profile` | 本人 | — | 个人资料 |
+| `PATCH /api/system/me/profile` | 本人 | `{nickname?,bio?,gender?}` | 更新后的个人资料 |
+| `PUT /api/system/me/avatar` | 本人 | `{uploadId}` | 更新后的个人资料 |
+| `DELETE /api/system/me/avatar` | 本人 | — | 恢复默认头像后的个人资料 |
+| `GET /api/system/me/security` | 本人 | — | `{emailBound,maskedEmail}` |
+| `POST /api/auth/email/bind/code` | 本人 | `{currentPassword,email}` | `null` |
+| `POST /api/auth/email/bind` | 本人 | `{email,code}` | `null` |
+| `POST /api/auth/email/change/old-code` | 本人 | `{currentPassword}` | `null` |
+| `POST /api/auth/email/change/new-code` | 本人 | `{oldCode,email}` | `null` |
+| `PUT /api/auth/email` | 本人 | `{email,code}` | `null` |
 | `POST /api/auth/change-password` | 已登录 | `{currentPassword,newPassword}` | `null` |
 | `POST /api/system/schools` | 超级管理员 | `{schoolName}` | `{id,schoolName}` |
 | `PUT /api/system/schools/{schoolId}` | 超级管理员 | `{schoolName}` | `{id,schoolName}` |
@@ -39,6 +51,35 @@
 
 学校管理员通过 `/admins` 单独创建，服务端固定角色为 `1`，首次登录须改密。学工号为 1–64 个字符，不能包含首尾空白，同校任意角色占用该学工号时返回 `40906`。查询按用户 ID 升序分页。普通 `/accounts` 创建和导入仍限师生。
 
+### 个人资料和头像
+
+四个接口返回同一结构 `{userId,schoolId,schoolName,stid,role,name,majorName,clazzName,title,gender,nickname,bio,avatarUploadId,avatarUrl,emailBound,maskedEmail}`。不适用的字段为 null。教务姓名、学工号、学校、班级、职称和角色只读，邮箱走独立验证流程。首次强制改密期间不能操作个人中心。
+
+- PATCH 至少提交一项。未传或 null 保持原值。昵称最多 32 字，简介最多 255 字，空白字符串清空。性别仅师生可改，0 未知、1 男、2 女。管理账号可编辑昵称、简介及头像。
+- 按第 3 节完成上传后，提交本人未关联的 uploadId。支持 JPEG、PNG、WebP，最多 2 MiB，宽高各不超过 2048 像素，建议上传前裁剪为正方形。重复设置当前头像和重复删除均安全。旧头像解除引用后可恢复为草稿。
+- 登录响应的 `data.user`、`GET /api/auth/me` 和以上四个个人资料接口均返回 `avatarUploadId` 与 `avatarUrl`。默认头像 ID 为 `-1`，自定义头像 ID 为正数。直接将 `avatarUrl` 用作图片地址，无需附带登录令牌。
+- 头像地址为有效期 2 小时的 S3 预签名链接。链接过期后重新请求 `GET /api/auth/me`，修改头像后立即使用响应中的新地址。旧链接在到期前仍可能有效，请勿记录或分享完整链接。
+- 存储暂不可用或头像记录失效时，`avatarUrl` 可为空，前端显示占位图。也可携带登录令牌请求 `GET /api/files/{avatarUploadId}/download?contextType=AVATAR&contextId={userId}&preview=true` 重试，该接口返回的 `downloadUrl` 仍有效 5 分钟。
+- 恢复默认头像使用 `DELETE /api/system/me/avatar`，不要向 PUT 接口提交 `-1`。数据库保留 NULL，未创建个人资料的账号也会返回默认头像。
+- 后端首次生成默认头像地址时将内置的 `avatars/default.jpg` 条件写入私有 S3 对象 `system/avatars/default-<SHA256>.jpg`。部署账号需要该前缀的 PutObject 和 GetObject 权限。替换打包图片后重新部署即可切换默认头像。
+
+### 忘记密码与验证码重置
+
+1. 登录页的“忘记密码？”入口引导填写学校、学工号和已绑定邮箱。发码请求受理后展示返回的 `msg`，开始 60 秒倒计时。后台只向启用且信息匹配的账号发送验证码。未绑定、信息不匹配、已禁用、发码冷却或邮件投递失败时，公开响应相同。未绑定或无法收信时请联系学校管理员。
+2. 提交相同身份信息、六位数字字符串 `code` 和 `newPassword`。前端先核对两次输入的新密码。密码长度至少 12 个字符，UTF-8 最多 72 字节。格式错误不消耗验证码。不能复用当前密码，若校验通过后发现复用，需重新发码。
+3. 默认 5 分钟有效，输错 5 次作废。验证码仅限该校该账号、该邮箱、当前认证版本及重置用途。无效、过期、使用过或身份不匹配均返回 `40020`。公开申请和重置分别按 IP 限流，超限返回 `42900`。验证码密钥未配置或发送任务队列已满时返回 `50305`。
+4. 成功后清空本地令牌并返回登录页。原访问和刷新令牌失效。账号不再需要首次改密。管理员设置临时密码仍使用学校账号管理接口，仍要求首次改密。
+
+### 邮箱绑定与换绑
+
+四种角色均可操作本人的邮箱，强制改密期间需先改密。登录摘要和 `/api/auth/me` 返回 `emailBound`。安全信息中的 `maskedEmail` 未绑定时为空，已绑定时形如 `a***@example.org`。邮箱去除首尾空白、转小写，在同校内唯一。
+
+1. 首次绑定先调用 `bind/code` 验证当前密码并发码，再向 `bind` 提交相同邮箱和验证码。成功后保持登录并刷新安全信息。
+2. 换绑先调用 `change/old-code`，验证码发往账号原邮箱。再调用 `change/new-code` 提交原邮箱验证码和新地址。校验通过后向新邮箱发码。最后用 PUT 提交新地址和新验证码。成功后清除本地令牌，所有设备重新登录。系统向原邮箱发送变更通知，通知失败不回滚已完成的换绑。
+3. 验证码是六位数字字符串，保留前导零，默认 5 分钟有效，60 秒冷却，错误 5 次失效。全流程在同一会话内完成。新验证码输错可直接重试最后一步。原验证码验证成功即消费，若新邮箱占用、发码失败或需要重新发码，从原邮箱验证开始。无法访问原邮箱时请联系学校管理员。
+
+常见业务码包括 `40101` 密码错误、`42900` 密码校验次数超限、`40020` 验证码错误或过期、`40021` 邮箱相同、`40940` 已绑定、`40941` 尚未绑定、`40942` 本校邮箱已占用、`40907` 账号状态已变化、`42901` 发码限流和 `50305` 邮箱验证暂不可用。
+
 ## 3. 文件上传与业务访问
 
 | 状态 | 方法与路径 | 请求 | 响应 |
@@ -47,7 +88,7 @@
 | 现有 | `POST /api/files/uploads/{sessionId}/complete` | — | 上传记录 ID |
 | 现有 | `DELETE /api/files/uploads/{sessionId}` | — | `null` |
 | 现有 | `DELETE /api/files/uploads/drafts/{uploadId}` | — | `null`，只允许本人移除未被引用的上传记录 |
-| 现有 | `GET /api/files/{uploadId}/download?contextType=...&contextId=...` | `contextType` 支持 `MATERIAL`、`SUBMISSION` 和 `GROUP_ARTIFACT`。`contextId` 为资料、正式提交或共享成果的记录 ID | `{filename,mimeType,fileSize,downloadUrl,expiresAt}` |
+| 现有 | `GET /api/files/{uploadId}/download?contextType=...&contextId=...` | `contextType` 支持 `MATERIAL`、`SUBMISSION`、`GROUP_ARTIFACT` 和 `AVATAR`。`contextId` 分别为资料、正式提交、共享成果或本人用户 ID | `{filename,mimeType,fileSize,downloadUrl,expiresAt}` |
 
 1. `needUpload=false` 时直接使用返回的 `uploadId`。否则按 `uploadHeaders` 的每个值向 `uploadUrl` 执行 `PUT`，请求体为文件字节。服务端返回的签名头包括内容类型、校验算法和 SHA-256 校验和。应用登录令牌仅用于应用域名。直传成功后调用确认接口。
 2. 服务端确认对象大小、内容类型和校验和。对象不匹配返回 `42201`，已在确认返回 `40901`，已成功的确认可重试获得相同 `uploadId`。取消接口用于未完成的上传会话。
@@ -219,4 +260,4 @@
 4. **学习中心与互动**。保存个人计划与容量、添加并勾选待办、建立及编辑课程笔记。检查两处待办一致，课程截止独立展示，教师回复后通知准确定位，论坛可读取帖子与分类。
 5. **AI 助手**。用快捷问题开启新会话，继续追问后从历史恢复，验证同 UUID 的错误重试与成功重放，并用第二个学生验证会话隔离。
 
-文档未明确的迟交与重交方式、评分修订、学生自助分组、课程问题的进一步可见范围、论坛学生发帖和评论、题库答题与自动计分、外刊学习助手，以及 AI 历史保留周期，仍需产品确认。搜索范围和论坛管理员录入是当前联调设计。忘记密码入口走现有管理员重置流程，自助找回规则待确认。
+文档未明确的迟交与重交方式、评分修订、学生自助分组、课程问题的进一步可见范围、论坛学生发帖和评论、题库答题与自动计分、外刊学习助手，以及 AI 历史保留周期，仍需产品确认。搜索范围和论坛管理员录入是当前联调设计。

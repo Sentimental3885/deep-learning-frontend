@@ -269,7 +269,7 @@ test('访客浏览项目流程和团队后可返回登录', async t => {
   await page.locator('.paper').waitFor()
   assert.ok(await page.locator('.paper').isVisible())
   for (const stamp of ['已发布','已提交','已评分','已开课']) {
-    await page.locator('.next').click()
+    await page.locator('button.next').click()
     assert.equal(await page.locator('.paper strong').textContent(), stamp)
   }
   await page.locator('.day-night').click()
@@ -384,3 +384,68 @@ for (const {key,title,role} of roles) {
     ].map(call => [...call, 'Bearer ' + account.accessToken]))
   })
 }
+
+test('头像使用签名地址，保存和恢复时立即同步，空地址显示占位', async t => {
+  const account = accountFor(3, credentials.student)
+  const url = 'https://avatars.example.test/default?signature=test'
+  Object.assign(account.user, { avatarUploadId: -1, avatarUrl: url })
+  const { page, region } = await openLogin(t, { reply: () => ok(account) })
+  const calls = []
+  await page.route('https://avatars.example.test/**', route => {
+    assert.equal(route.request().headers().authorization, undefined)
+    return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>' })
+  })
+  await page.route('**/api/files/uploads', route => {
+    const meta = route.request().postDataJSON()
+    assert.equal(meta.mimeType, 'image/webp')
+    assert.ok(meta.fileSize > 0 && meta.fileSize <= 2097152)
+    return route.fulfill({ json: ok({ needUpload: false, uploadId: 42 }) })
+  })
+  await page.route('**/api/system/me/avatar', route => {
+    const request = route.request()
+    calls.push([request.method(), request.postDataJSON()])
+    return route.fulfill({ json: ok(request.method() === 'PUT'
+      ? { avatarUploadId: 42, avatarUrl: url + '2' }
+      : { avatarUploadId: -1, avatarUrl: null }) })
+  })
+  await roleButton(region, '学生').click()
+  await page.locator('.avatar img').waitFor()
+  assert.equal(await page.locator('.avatar img').getAttribute('src'), url)
+  await page.locator('.avatar').click()
+  const click = name => page.getByRole('button', { name, exact: true }).click()
+  await click('编辑头像')
+  const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1])
+  await page.locator('.profile input[type=file]').setInputFiles({
+    name: 'test.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+  })
+  await click('保存修改')
+  await page.locator('.avatar img[src$="test2"]').waitFor()
+  assert.equal((await readSession(page)).user.avatarUploadId, 42)
+  await click('编辑头像')
+  await click('恢复默认头像')
+  await click('保存修改')
+  await page.locator('.avatar span').waitFor()
+  assert.deepEqual(calls, [['PUT', { uploadId: 42 }], ['DELETE', null]])
+  assert.equal((await readSession(page)).user.avatarUploadId, -1)
+})
+
+test('教师头像加载失败后仅刷新一次，连续失败保留占位', async t => {
+  const account = accountFor(2, credentials.teacher)
+  const { page, region, requests } = await openLogin(t, { reply: () => ok(account) })
+  const urls = []
+  await page.route('https://avatars.example.test/**', route => {
+    urls.push(route.request().url())
+    account.user.avatarUrl = 'https://avatars.example.test/retry'
+    return route.fulfill({ status: 403 })
+  })
+  await roleButton(region, '教师').click()
+  await page.locator('.avatar').waitFor()
+  account.user.avatarUrl = 'https://avatars.example.test/expired'
+  const retry = page.waitForResponse('https://avatars.example.test/retry')
+  await page.locator('.avatar').click()
+  await retry
+  await page.locator('.profile header span').first().waitFor()
+  await page.locator('.avatar span').waitFor()
+  assert.equal(urls.length, 2)
+  assert.equal(requests.profile.length, 3)
+})
