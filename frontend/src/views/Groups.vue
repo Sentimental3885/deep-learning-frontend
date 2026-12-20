@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
-import { get, post, put } from '../api'
+import { get, patch, post, put } from '../api'
 import { options } from '../staff'
 import { useAction, useLoad } from '../shared'
 
@@ -12,6 +12,8 @@ const unassigned = computed(() => {
   const taken = new Set(groups.data.value.flatMap(group => group.members.map(member => member.userId)))
   return roster.data.value.filter(student => !taken.has(student.userId))
 })
+const nextLeader = ref('')
+const editing = ref(null)
 const name = ref('')
 const selected = ref(null)
 const group = computed(() => groups.data.value.find(item => item.id === selected.value))
@@ -28,6 +30,8 @@ async function create() {
   })
 }
 function select(id) {
+  nextLeader.value = ''
+  editing.value = null
   selected.value = id
   actionError.value = ''
   assignee.value = ''
@@ -39,6 +43,24 @@ async function add() {
     await put(path + '/' + selected.value + '/members/' + memberId.value)
     memberId.value = ''
     await groups.load()
+  })
+}
+const members = computed(() => (group.value?.members ?? []).map(member => ({
+  ...member, tasks: tasks.data.value.filter(task => task.assigneeUserId === member.userId),
+})))
+async function changeLeader() {
+  await run(async () => {
+    await put(path + '/' + selected.value + '/leader', { newLeaderUserId:nextLeader.value })
+    nextLeader.value = ''
+    await groups.load()
+  })
+}
+async function saveEdit() {
+  await run(async () => {
+    const { id, title, assigneeUserId } = editing.value
+    await patch(path + '/' + selected.value + '/tasks/' + id, { title:title.trim(), assigneeUserId })
+    editing.value = null
+    await Promise.all([tasks.load(), groups.load()])
   })
 }
 async function assign() {
@@ -67,7 +89,16 @@ async function assign() {
       </tr></tbody>
     </table></div>
     <section v-if="group" class="group-panel">
-      <h3>{{ group.name }}</h3>
+      <div class="split">
+        <h3>{{ group.name }} · {{ group.members.length }} 人</h3>
+        <form v-if="group.members.length" class="staff-actions" @submit.prevent="changeLeader">
+          <select v-model="nextLeader" aria-label="选择新组长" required :disabled="saving">
+            <option value="" disabled>选择新组长</option>
+            <option v-for="m in group.members" :key="m.userId" :value="m.userId" :disabled="m.userId === group.leaderUserId">{{ m.name }}{{ m.userId === group.leaderUserId ? '（现任组长）' : '' }}</option>
+          </select>
+          <button class="button" :disabled="saving || !nextLeader">设置组长</button>
+        </form>
+      </div>
       <form v-if="group.submissionStatus === 'NOT_SUBMITTED' && unassigned.length" class="staff-actions" @submit.prevent="add">
         <select v-model="memberId" aria-label="添加成员" required>
           <option disabled value="">{{ group.members.length ? '选择学生' : '首位成员将成为组长' }}</option>
@@ -76,9 +107,28 @@ async function assign() {
         <button class="button" :disabled="saving">添加成员</button>
       </form>
       <LoadState :busy="tasks.busy.value" :error="tasks.error.value" @retry="tasks.load">
-        <div v-for="task in tasks.data.value" :key="task.id" class="split staff-row">
-          <strong>{{ task.title }}</strong>
-          <span>{{ group.members.find(m => m.userId === task.assigneeUserId)?.name }} · {{ task.status === 'COMPLETED' ? '已完成' : '待完成' }}</span>
+        <p class="muted">{{ members.length ? '按成员查看分工，进度由当前负责人的上传成果自动计算。' : '请先添加小组成员。' }}</p>
+        <div v-for="member in members" :key="member.userId" class="staff-row member">
+          <div><strong>{{ member.name }}</strong> <span v-if="member.userId === group.leaderUserId" class="pill">组长</span>
+            <p class="muted">{{ member.tasks.length ? member.tasks.length + ' 项任务' : '暂未分工' }}</p>
+          </div>
+          <div>
+            <div v-for="task in member.tasks" :key="task.id" class="task-line">
+              <form v-if="editing?.id === task.id" class="staff-actions" @submit.prevent="saveEdit">
+                <input v-model.trim="editing.title" maxlength="128" required aria-label="修改任务名称" :disabled="saving">
+                <select v-model="editing.assigneeUserId" aria-label="改派负责人" :disabled="saving">
+                  <option v-for="m in group.members" :key="m.userId" :value="m.userId">{{ m.name }}</option>
+                </select>
+                <button class="button primary" :disabled="saving || !editing.title.trim()">保存</button>
+                <button type="button" class="button" :disabled="saving" @click="editing = null">取消</button>
+              </form>
+              <template v-else>
+                <span>{{ task.title }}</span>
+                <span class="pill" :class="{ answered: task.status === 'COMPLETED' }">{{ task.status === 'COMPLETED' ? '已完成' : '待提交' }}</span>
+                <button class="text-button" :disabled="saving || !!editing" @click="editing = { ...task }; actionError = ''">编辑分工</button>
+              </template>
+            </div>
+          </div>
         </div>
       </LoadState>
       <form v-if="group.members.length" class="staff-actions" @submit.prevent="assign">
@@ -86,11 +136,15 @@ async function assign() {
         <select v-model="assignee" required aria-label="负责人"><option disabled value="">负责人</option>
           <option v-for="m in group.members" :key="m.userId" :value="m.userId">{{ m.name }}</option>
         </select>
-        <button class="button" :disabled="saving">新增分工</button>
+        <button class="button" :disabled="saving || !taskTitle.trim()">新增分工</button>
       </form>
     </section>
   </LoadState>
 </template>
 <style scoped>
 .group-panel { display:grid; gap:16px; padding:20px; background:var(--surface); border-radius:12px; border-left:4px solid var(--blue); margin-top:20px }
+.member { display:grid; grid-template-columns:minmax(120px,22%) 1fr; gap:12px }
+.task-line { display:flex; align-items:center; gap:12px; padding:6px 0; flex-wrap:wrap }
+.task-line > span:first-child { flex:1; overflow-wrap:anywhere }
+@media(max-width:640px) { .member { grid-template-columns:1fr } }
 </style>

@@ -1,9 +1,10 @@
 <script setup>
+import { withProgress } from '../groupProgress'
 import FeedbackList from '../FeedbackList.vue'
 import { vPanelMotion } from '../motion'
 import { computed, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
-import { ArrowLeft, CheckCircle2, FolderOpen, Plus, Upload, Users } from 'lucide-vue-next'
+import { ArrowLeft, CheckCircle2, Clock3, FolderOpen, Plus, Upload, Users } from 'lucide-vue-next'
 import AttachmentList from '../AttachmentList.vue'
 import UploadZone from '../UploadZone.vue'
 import { api, get, patch, post, put, removeDraft, requestId, session } from '../api'
@@ -25,9 +26,40 @@ const panel = computed(() => ['tasks', 'shared', 'final', 'formal', 'feedback'].
   ? route.params.panel : isGroup.value ? 'tasks' : 'final')
 const myId = computed(() => session.account?.user?.userId)
 const leader = computed(() => !!group.value && group.value.leaderUserId === myId.value)
-const maySubmit = computed(() => (!isGroup.value || leader.value) && assignment.value?.canSubmit !== false &&
-  (!assignment.value?.dueAt || Date.parse(assignment.value.dueAt) > Date.now()))
+const expired = ref(false)
+watch(() => assignment.value?.dueAt, (dueAt, _, onCleanup) => {
+  const deadline = Date.parse(dueAt)
+  let timer
+  function checkDeadline() {
+    clearTimeout(timer)
+    const remaining = deadline - Date.now()
+    expired.value = remaining <= 0
+    if (remaining > 0) timer = setTimeout(checkDeadline, Math.min(remaining, 2147483647))
+  }
+  checkDeadline()
+  document.addEventListener('visibilitychange', checkDeadline)
+  onCleanup(() => {
+    clearTimeout(timer)
+    document.removeEventListener('visibilitychange', checkDeadline)
+  })
+}, { immediate: true })
+const maySubmit = computed(() => (!isGroup.value || leader.value) && assignment.value?.canSubmit !== false && !expired.value)
 const submissionPath = computed(() => isGroup.value ? groupBase.value + '/submission' : base.value + '/my-submission')
+// 旧接口的 status 可手动填写，按全部共享成果核对，不能只看当前页。
+const progress = useLoad([groupBase, panel], async () => {
+  const url = groupBase.value
+  if (!url) return null
+  const list = rows(await get(url + '/tasks'))
+  const files = []
+  for (let page = 1; list.length; page++) {
+    const result = await get(url + '/artifacts', { page, size: 50 })
+    const items = rows(result)
+    files.push(...items)
+    if (!items.length || !result.total || files.length >= result.total) break
+  }
+  return withProgress(list, files)
+})
+const completed = computed(() => tasks.value.filter(task => task.status === 'COMPLETED').length)
 const work = useLoad([record.data, panel], async () => {
   if (!assignment.value || (isGroup.value && !group.value)) return null
   const key = panel.value
@@ -36,8 +68,7 @@ const work = useLoad([record.data, panel], async () => {
     return { submission, feedback }
   }
   if (!isGroup.value) return { submission: await get(submissionPath.value) }
-  if (key === 'tasks') return { tasks: rows(await get(groupBase.value + '/tasks')) }
-  if (key === 'shared') return { tasks: rows(await get(groupBase.value + '/tasks')) }
+  if (key === 'tasks' || key === 'shared') return null
   return { submission: await get(submissionPath.value) }
 })
 const artifactPage = ref(1)
@@ -64,13 +95,14 @@ async function removeArtifact() {
       throw error
     }
   }, '文件已从共享空间移除。', async () => {
+    await progress.load()
     if (artifacts.value.length === 1 && artifactPage.value > 1) artifactPage.value--
     else await artifactChoices.load()
   })
   if (removed) await closeDialog()
 }
 watch(panel, () => { artifactPage.value = 1 })
-const tasks = computed(() => work.data.value?.tasks ?? [])
+const tasks = computed(() => progress.data.value ?? [])
 const owned = computed(() => tasks.value.filter(task => task.assigneeUserId === myId.value))
 const submission = computed(() => work.data.value?.submission)
 const finalFiles = ref([])
@@ -126,6 +158,7 @@ function write(action, message, refresh = record.load) {
     await action()
     success.value = message
     await refresh()
+    if (groupBase.value && refresh === record.load) await progress.load()
   })
 }
 function selectArtifact(id, event) {
@@ -172,11 +205,7 @@ async function changeAssignee(task, event) {
   event.target.value = task.assigneeUserId
   await write(() => patch(groupBase.value + '/tasks/' + task.id + '/assignee', { assigneeUserId: id }), '分工已更新。')
 }
-async function changeStatus(task, event) {
-  const status = event.target.value
-  event.target.value = task.status
-  await write(() => patch(groupBase.value + '/tasks/' + task.id + '/status', { status }), '进度已更新。')
-}
+
 async function transfer() {
   if (await write(() => put(groupBase.value + '/leader', { newLeaderUserId: Number(leaderId.value) }), '组长已移交。')) dialog.value = ''
 }
@@ -186,7 +215,13 @@ async function share() {
     if (!file) throw new Error('请选择一个成果附件。')
     await post(groupBase.value + '/artifacts', { taskId: Number(sharedTask.value), uploadId: file.id })
     sharedFiles.value = []
-  }, '成果已上传，全组成员可查看。', artifactChoices.load)) dialog.value = ''
+  }, '成果已上传，全组成员可查看。', async () => {
+    await progress.load()
+    if (panel.value === 'shared') {
+      if (artifactPage.value === 1) await artifactChoices.load()
+      else artifactPage.value = 1
+    }
+  })) dialog.value = ''
 }
 const taskName = artifact => tasks.value.find(task => task.id === artifact.taskId)?.title ?? artifact.taskTitle ?? '小组成果'
 </script>
@@ -198,20 +233,28 @@ const taskName = artifact => tasks.value.find(task => task.id === artifact.taskI
       <RouterLink v-if="panel !== 'feedback' && assignment?.feedbackAvailable" class="button" :to="viewLink('feedback')">查看反馈</RouterLink>
       <RouterLink v-if="panel === 'feedback'" class="button" :to="viewLink(isGroup ? 'final' : 'submission')">返回提交</RouterLink>
     </div>
+    <div v-if="expired" class="deadline-notice" role="status">
+      <Clock3 :size="20" aria-hidden="true"/>
+      <div><strong>本次作业已截止，无法再提交。</strong>
+        <p v-if="isGroup">共享空间中的文件仅供组内协作，不算作正式提交。</p>
+      </div>
+    </div>
     <p v-if="success" class="good" role="status">{{ success }}</p>
     <p v-if="actionError && !dialog" class="error" role="alert">{{ actionError }}</p>
     <p v-if="isGroup && !group" class="state card">老师还没有为你分配小组。</p>
     <template v-else>
       <div v-if="isGroup" class="group-head card split">
-        <div class="toolbar"><Users :size="22"/><div><h3>{{ group.name }}</h3><p class="muted">组长 {{ person(group.members?.find(member => idOf(member) === group.leaderUserId)) }} · {{ group.completedTasks }} / {{ group.totalTasks }} 项分工已完成 · {{ statusText(group.submissionStatus) }}</p></div></div>
+        <div class="toolbar"><Users :size="22"/><div><h3>{{ group.name }}</h3><p class="muted">组长 {{ person(group.members?.find(member => idOf(member) === group.leaderUserId)) }}<template v-if="progress.data.value && !progress.busy.value"> · {{ completed }} / {{ tasks.length }} 项分工已完成</template> · {{ statusText(group.submissionStatus) }}</p></div></div>
         <button v-if="leader && group.members?.length > 1" class="button" @click="dialog = 'leader'; actionError = ''">移交组长</button>
       </div>
       <nav v-panel-motion="work.busy.value" v-if="isGroup" class="folders" aria-label="小组作业操作">
-        <RouterLink v-for="[key,label,color] in [['tasks','小组分工','sand'],['shared','共享空间','sage'],['final','总提交','lilac']]" :key="key" :to="viewLink(key)" :class="[color, { active: panel === key || key === 'final' && panel === 'formal' }]">{{ key === 'final' && !leader ? '提交记录' : label }}</RouterLink>
+        <RouterLink v-for="[key,label,color] in [['tasks','小组分工','sand'],['shared','共享空间','sage'],['final','总提交','lilac']]" :key="key" :to="viewLink(key)" :class="[color, { active: panel === key || key === 'final' && panel === 'formal' }]">{{ key === 'final' && (!leader || expired) ? '提交记录' : label }}</RouterLink>
       </nav>
-      <LoadState :busy="work.busy.value" :error="work.error.value" @retry="work.load">
+      <p v-if="progress.error.value" class="error" role="alert">分工加载失败，{{ progress.error.value }} <button class="text-button" @click="progress.load">重试</button></p>
+      <LoadState :busy="work.busy.value || (['tasks','shared'].includes(panel) && progress.busy.value)" :error="work.error.value" @retry="work.load">
         <section v-if="isGroup && panel === 'tasks'" class="card padded">
           <div class="split section-head"><h2>小组分工</h2><button v-if="leader" class="button primary" @click="dialog = 'task'; actionError = ''"><Plus :size="17"/>新增任务</button></div>
+          <p class="muted">负责人上传对应成果后自动完成，移除最后一份成果后恢复待提交。小组作业仍需组长总提交。</p>
           <div class="table-scroll">
             <table v-if="tasks.length">
               <thead><tr><th>任务</th><th>负责人</th><th>进度</th></tr></thead>
@@ -225,19 +268,17 @@ const taskName = artifact => tasks.value.find(task => task.id === artifact.taskI
                     <span v-else>{{ person(group.members?.find(member => idOf(member) === task.assigneeUserId)) }}</span>
                   </td>
                   <td>
-                    <select v-if="task.assigneeUserId === myId" :value="task.status" :disabled="saving" :aria-label="task.title + '进度'" @change="changeStatus(task, $event)">
-                      <option value="PENDING">待提交</option><option value="COMPLETED">已完成</option>
-                    </select>
-                    <span v-else class="pill" :class="{ answered: task.status === 'COMPLETED' }">{{ statusText(task.status) }}</span>
+                    <span class="pill" :class="{ answered: task.status === 'COMPLETED' }">{{ task.status === 'COMPLETED' ? '已完成' : '待提交' }}</span>
+                    <button v-if="task.assigneeUserId === myId" class="text-button" style="margin-left:12px" :disabled="saving" @click="sharedTask = task.id; dialog = 'share'; actionError = ''">{{ task.status === 'COMPLETED' ? '补充成果' : '上传成果' }}</button>
                   </td>
                 </tr>
               </tbody>
             </table>
-            <p v-else class="muted">暂无小组分工</p>
+            <p v-else-if="!progress.error.value" class="muted">暂无小组分工</p>
           </div>
           <div class="toolbar footer-actions">
             <RouterLink class="button" :to="viewLink('shared')"><FolderOpen :size="17"/>进入共享空间</RouterLink>
-            <RouterLink v-if="leader" class="button primary" :to="viewLink('final')">去总提交</RouterLink>
+            <RouterLink v-if="leader" class="button primary" :to="viewLink('final')">{{ expired ? '查看提交记录' : '去总提交' }}</RouterLink>
           </div>
         </section>
         <section v-else-if="isGroup && panel === 'shared'" class="card padded">
@@ -286,6 +327,10 @@ const taskName = artifact => tasks.value.find(task => task.id === artifact.taskI
               <p class="prewrap">{{ submission.description }}</p>
               <AttachmentList :files="submission.attachments" context="SUBMISSION" :record-id="submission.id"/>
             </div>
+            <template v-else-if="expired">
+              <h2>提交记录</h2>
+              <p class="muted">{{ isGroup ? '本组未在截止前正式提交作业。' : '你未在截止前提交作业。' }}</p>
+            </template>
             <template v-else-if="panel !== 'feedback'">
               <div class="split section-head">
                 <h2>{{ isGroup ? (leader ? panel === 'formal' ? '小组作业正式提交' : '小组总提交' : '小组提交记录') : '提交个人作业' }}</h2>
@@ -346,8 +391,24 @@ const taskName = artifact => tasks.value.find(task => task.id === artifact.taskI
     </div>
   </Modal>
   <Modal v-if="dialog === 'submit'" title="确认提交作业" :locked="saving" @close="closeDialog">
-    <p>提交后将生成正式记录。请确认说明和附件已核对。</p>
+    <p v-if="expired" role="alert">本次作业已截止，无法再提交。</p>
+    <p v-else>提交后将生成正式记录。请确认说明和附件已核对。</p>
     <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
-    <button class="button primary" :aria-busy="saving" :disabled="saving" @click="submitFinal">{{ saving ? '正在提交…' : '确认提交' }}</button>
+    <button class="button primary" :aria-busy="saving" :disabled="saving || expired" @click="submitFinal">{{ saving ? '正在提交…' : '确认提交' }}</button>
   </Modal>
 </template>
+
+<style scoped>
+.deadline-notice {
+  display:flex;
+  gap:10px;
+  align-items:flex-start;
+  padding:14px 18px;
+  border-radius:12px;
+  border:1px solid #e9c696;
+  background:#fff7e8;
+  color:#854310;
+}
+.deadline-notice p { margin:4px 0 0; font-size:14px }
+html[data-theme=dark] .deadline-notice { background:#362c21; border-color:#775735; color:#ffd59b }
+</style>
