@@ -480,3 +480,50 @@ test('超级管理员切换总览、学校管理和运行监控', async t => {
   await page.getByRole('link', { name: '系统总览' }).click()
   await page.getByText('1 KB', { exact: true }).waitFor()
 })
+
+test('运行监控保留快照、暂停后台轮询并在退出时清理', async t => {
+  const { page, region } = await openLogin(t, { reply: () => ok(accountFor(0, credentials.superAdmin)) })
+  await roleButton(region, '超级管理员').click()
+  await page.getByText('1 KB', { exact:true }).waitFor()
+  await page.clock.install()
+  let calls = 0
+  const now = Date.now()
+  const snapshot = {
+    collectedAtMs:now, startedAtMs:now-60000, uptimeMs:60000, processCpuUsage:null,
+    heapUsedBytes:128, heapMaxBytes:512, heapCommittedBytes:256,
+    mysql:{status:'UP',checkedAtMs:now}, redis:{status:'TIMEOUT',checkedAtMs:now},
+    requests:{windowStartMs:now-60000,windowEndMs:now,requestCount:10,clientErrorCount:1,
+      serverErrorCount:1,errorRate:0.2,averageDurationMs:25.5,
+      minutes:[{minuteStartMs:now-60000,requestCount:10,clientErrorCount:1,serverErrorCount:1,averageDurationMs:25.5}]},
+  }
+  await page.route('**/api/admin/dashboard/runtime', route => {
+    calls++
+    return route.fulfill({ json:calls===2 ? {code:40000,msg:'采集失败'} : ok(snapshot) })
+  })
+  await page.getByRole('link',{name:'运行监控',exact:true}).click()
+  await page.locator('.plots canvas').nth(1).waitFor()
+  for (const label of ['不可用','超时','25.0%','20.0%','25.5 ms']) await page.getByText(label,{exact:true}).waitFor()
+  await page.clock.fastForward(10100)
+  await page.getByText(/刷新失败，以下/).waitFor()
+  assert.equal(await page.locator('.plots canvas').count(),2)
+  const hide = hidden => page.evaluate(value => {
+    Object.defineProperty(document,'hidden',{configurable:true,value})
+    document.dispatchEvent(new Event('visibilitychange'))
+  },hidden)
+  await hide(true)
+  await page.clock.fastForward(31000)
+  assert.equal(calls,2)
+  await hide(false)
+  await page.getByText(/刷新失败，以下/).waitFor({state:'hidden'})
+  assert.equal(calls,3)
+  await page.locator('.monitor select').selectOption('0')
+  await page.clock.fastForward(31000)
+  assert.equal(calls,3)
+  await page.setViewportSize({width:390,height:844})
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+  await page.locator('.monitor select').selectOption('5')
+  await page.getByRole('link',{name:'学校管理'}).click()
+  await page.getByText('该校暂无管理员').waitFor()
+  await page.clock.fastForward(11000)
+  assert.equal(calls,3)
+})
