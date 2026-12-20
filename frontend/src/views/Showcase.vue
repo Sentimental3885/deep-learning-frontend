@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ArrowRight, CalendarDays, ClipboardCheck, Files, PencilLine, UsersRound } from 'lucide-vue-next'
+import { ArrowRight, BookOpen, CalendarDays, ClipboardCheck, Files, MessageSquare, PencilLine, School, UsersRound } from 'lucide-vue-next'
 import { session } from '../api'
 import { contributors } from '../contributors'
 import ThemeSwitch from '../ThemeSwitch.vue'
@@ -11,6 +11,17 @@ import LoginPoster from './LoginPoster.vue'
 
 const route = useRoute()
 const team = computed(() => route.path === '/team')
+const roles = [
+  { name:'学生', icon:BookOpen, text:'查看课表和作业截止时间，整理课程笔记，提交个人或小组作业。' },
+  { name:'教师', icon:PencilLine, text:'发布课件和作业，解答课程问题，查看学生提交的成果并给出评语。' },
+  { name:'学校管理员', icon:CalendarDays, text:'管理本校学期和课程，安排授课教师及上课时间。' },
+  { name:'超级管理员', icon:School, text:'添加学校、维护学校信息，为各校创建管理员账号。' },
+]
+const study = [
+  { title:'安排本周复习', icon:CalendarDays, text:'在「本周课业」选中一天，查看当天要交的作业和个人待办。把复习计划拆成几件小事，设置提醒时间，到点就能在首页看到提示。' },
+  { title:'把难点问明白', icon:MessageSquare, text:'遇到看不懂的代码，可以问 AI 学习助手阿竹：“这段递归为什么会停下来？”再请它用一个小例子逐步解释，把关键步骤记进课程笔记。' },
+  { title:'和同学交换思路', icon:UsersRound, text:'对作业要求有疑问，可以在课程答疑里附上截图或文件。想看看同一道题还有哪些解法，就把自己的思路写成帖子，发到学习论坛。' },
+]
 const steps = [
   { title:'教务开课', icon:CalendarDays, headline:'先把课排进课表', text:'学校管理员安排学期、授课教师和上课时间。学生用课程码加入后，就能在自己的周课表里找到这门课。', line:'Web 技术实验', note:'周三 · 第 3–4 节', stamp:'已开课' },
   { title:'教师布置', icon:Files, headline:'把要求和资料一起发给学生', text:'教师发布小组作业，附上设计要求和参考资料。学生从学习乐园就能看到截止时间，点开即可查看详情。', line:'设计校园活动网站', note:'附件 · 设计要求.pdf', stamp:'已发布' },
@@ -36,8 +47,9 @@ const pose = ref('')
       <section class="cover" :class="{ team }">
         <div class="intro">
           <h1 v-if="team">认识开发团队</h1>
-          <h1 v-else>Deep Learning, <br>AI赋能的学习平台</h1>
-          <p>{{ team ? '我们一起开发了 Deep Learning 的前端。有人把教务流程搬到线上，有人打磨学生每天都会用到的学习工具。' : 'Deep Learning 是一个教育辅助系统。学生在这里查课表、做计划、交作业，教师们在这里发资料、带小组、写反馈。' }}</p>
+          <h1 v-else>Deep Learning<br>AI 辅助学习平台</h1>
+          <p v-if="team">我们是开发 Deep Learning 的课程设计小组。从梳理师生需求、设计阿竹，到编写前后端代码、准备测试数据和部署系统，{{ contributors.length }} 位成员共同完成了这个项目。</p>
+          <p v-else>Deep Learning 把课表、课程资料、作业和反馈放在一起。学生可以按周安排学习，遇到难题时向 AI 助手阿竹提问。教师可以查看小组提交的成果，给出具体的改进建议。</p>
           <RouterLink class="enter" :to="session.account ? '/' : '/login'" @mouseenter="pose='success'" @mouseleave="pose=''">
             {{ session.account ? '回到工作区' : '登录系统' }} <ArrowRight :size="18"/>
           </RouterLink>
@@ -46,7 +58,7 @@ const pose = ref('')
         <LoginPoster v-else illustration :pose="pose" :length="0" @pointerenter="pose='cover'" @pointerleave="pose=''"/>
       </section>
       <section v-if="team" class="people">
-        <h2>前端贡献者</h2>
+        <h2>小组成员介绍</h2>
         <div class="members">
           <article v-for="person in contributors" :key="person.name">
             <div class="portrait" aria-hidden="true">{{ person.name[0].toUpperCase() }}</div>
@@ -59,7 +71,8 @@ const pose = ref('')
           </article>
         </div>
       </section>
-      <section v-else class="story">
+      <template v-else>
+      <section class="story">
         <h2>一份小组作业的旅程</h2>
         <div class="steps" role="group" aria-label="切换业务流程">
           <button v-for="(item,i) in steps" :key="item.title" :aria-pressed="i === index" @click="index = i">
@@ -82,6 +95,26 @@ const pose = ref('')
           </div>
         </div>
       </section>
+      <section>
+        <h2>课后，怎么用好学习平台？</h2>
+        <div class="study">
+          <div v-for="item in study" :key="item.title">
+            <h3><component :is="item.icon" :size="20" aria-hidden="true"/>{{ item.title }}</h3>
+            <p>{{ item.text }}</p>
+          </div>
+        </div>
+      </section>
+      <section>
+        <h2>不同角色可以做什么？</h2>
+        <dl class="roles">
+          <div v-for="role in roles" :key="role.name">
+            <dt><component :is="role.icon" :size="19" aria-hidden="true"/>{{ role.name }}</dt>
+            <dd>{{ role.text }}</dd>
+          </div>
+        </dl>
+        <RouterLink class="next meet" to="/team">认识开发团队 <ArrowRight :size="16"/></RouterLink>
+      </section>
+      </template>
     </main>
     <SiteFooter/>
   </div>
@@ -129,6 +162,17 @@ small { gap:6px; color:var(--muted); }
 .paper b { display:block; font-size:19px; }
 .paper strong { position:absolute; bottom:10px; right:16px; transform:rotate(-10deg); padding:0 10px; border:2px solid; border-radius:6px; color:#c63932; }
 .members { gap:22px; }
+.study,.roles { background:white; border-radius:18px; padding:28px 4%; }
+.study { display:grid; grid-template-columns:repeat(3,1fr); gap:4%; }
+.study h3,.roles dt,.meet { display:flex; align-items:center; gap:10px; font-weight:700; }
+.study h3 { font-size:18px; }
+.study svg,.roles svg { color:var(--blue); }
+.study p,.roles dd { font-size:15px; color:var(--muted); line-height:1.8; margin:10px 0 0; }
+.roles { margin:0; padding-block:8px; }
+.roles div { display:grid; grid-template-columns:11em 1fr; align-items:center; padding:16px 0; }
+.roles div + div { border-top:1px dashed #dbe4f1; }
+.roles dd { margin:0; }
+.meet { width:fit-content; }
 article { display:flex; gap:24px; background:white; border-radius:18px; padding:32px; }
 .portrait { position:relative; flex:none; width:84px; height:92px; text-align:center; font:bold 46px/84px Georgia; background:#dce9ff; border:5px solid white; box-shadow:0 3px 12px #23324b26; transform:rotate(-6deg); }
 .portrait::before { width:65%; left:17%; top:-12px; }
@@ -141,6 +185,9 @@ li { font-size:13px; box-shadow:inset 0 -8px #ffe17385; }
   .steps button { flex:1; justify-content:center; padding:12px 4px; }
 }
 @media(max-width:760px) {
+  .study,.roles div { grid-template-columns:1fr; gap:8px; }
+  .study,.roles { padding-inline:20px; }
+  .study { gap:24px; }
   header { min-height:68px; }
   header .brand { width:clamp(74px,29vw,160px); }
   nav { gap:10px; font-size:13px; white-space:nowrap; }

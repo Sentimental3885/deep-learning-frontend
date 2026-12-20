@@ -1,3 +1,4 @@
+import { withProgress } from './groupProgress'
 import { sampleMaterials, sampleDownload } from './courseSamples'
 import { ApiError, requestId } from './api'
 import { shiftDay, weekDays, thisWeek, today } from './shared'
@@ -76,7 +77,7 @@ const pending = () => assignments.filter(item => !state.submissions[item.id])
 const remaining = () => state.todos.filter(todo => !todo.completed).length
 const groupSummary = () => ({
   id: 1, name: '第一小组', leaderUserId: state.leader, members,
-  completedTasks: state.tasks.filter(task => task.status === 'COMPLETED').length,
+  completedTasks: withProgress(state.tasks, state.artifacts).filter(task => task.status === 'COMPLETED').length,
   totalTasks: state.tasks.length, submissionStatus: state.submissions[102] ? 'SUBMITTED' : 'NOT_SUBMITTED',
 })
 function leaderOnly() {
@@ -209,7 +210,7 @@ function respond(path, method, body, query) {
     if (g === 'tasks') {
       const taskId = path.split('/')[9]
       const field = path.split('/')[10]
-      if (method === 'GET') return state.tasks
+      if (method === 'GET') return withProgress(state.tasks, state.artifacts)
       if (method === 'POST') {
         leaderOnly()
         const task = { ...body, id: newId(), status: 'PENDING' }
@@ -220,10 +221,8 @@ function respond(path, method, body, query) {
       if (field === 'assignee') {
         leaderOnly()
         task.assigneeUserId = body.assigneeUserId
-        task.status = 'PENDING'
       } else {
-        if (task.assigneeUserId !== 1) bad('只有任务负责人可以更新进度。', 403)
-        task.status = body.status
+        bad('任务进度由共享成果自动计算。', 403)
       }
       return task
     }
@@ -239,6 +238,7 @@ function respond(path, method, body, query) {
       }
       const task = find(state.tasks, body.taskId)
       if (task.assigneeUserId !== 1) bad('只能上传本人负责的任务。', 403)
+      if (!state.files[body.uploadId]) bad('请先上传文件。', 400)
       const artifact = { id: newId(), taskId: task.id, uploaderUserId: 1, attachment: state.files[body.uploadId], createdAt: now() }
       state.artifacts.unshift(artifact)
       return artifact
